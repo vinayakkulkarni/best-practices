@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.9.0](https://github.com/vinayakkulkarni/vue-nuxt-best-practices/compare/v1.8.0...v1.9.0) (2026-07-25)
+
+
+### Features
+
+* **nuxt-agent-ready:** add edge-auth agent-bypass rule ([d160c8b](https://github.com/vinayakkulkarni/vue-nuxt-best-practices/commit/d160c8bcc54b52f587e04e863ea5a58e02ebab7a))
+* **nuxt-geo:** add measurement category and definition-block rule ([2a50fbd](https://github.com/vinayakkulkarni/vue-nuxt-best-practices/commit/2a50fbdbc2203735307e6a6a1278ab7b70fa17e6))
+
 ## [1.8.0](https://github.com/vinayakkulkarni/vue-nuxt-best-practices/compare/v1.7.0...v1.8.0) (2026-07-22)
 
 
