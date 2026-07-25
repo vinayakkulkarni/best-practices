@@ -574,9 +574,9 @@ Social media platforms (Twitter, Facebook, LinkedIn, Discord, Slack) use Open Gr
 
 **Length limits — social cards truncate long titles and descriptions:**
 
-| Field | Safe limit | What happens beyond it |
-| --- | --- | --- |
-| `ogTitle` | ~60 chars | Facebook/LinkedIn/Slack ellipsize mid-sentence |
+| Field           | Safe limit | What happens beyond it                                            |
+| --------------- | ---------- | ----------------------------------------------------------------- |
+| `ogTitle`       | ~60 chars  | Facebook/LinkedIn/Slack ellipsize mid-sentence                    |
 | `ogDescription` | ~155 chars | Clipped on most platforms; ~65 chars visible on some mobile cards |
 
 Keep the social title/description SHORTER than the SEO `<title>`/`<meta description>` when needed — they are separate fields precisely so you can tune them per surface. A 79-char title and 208-char description will parse as "Found" in every debugger while still rendering truncated on the actual cards.

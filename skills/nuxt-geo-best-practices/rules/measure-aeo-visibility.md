@@ -15,7 +15,7 @@ Worse, two different things get conflated constantly:
 
 | Metric       | Meaning                                                    |
 | ------------ | ---------------------------------------------------------- |
-| **Mention**  | Your brand/domain appears in the **answer text**            |
+| **Mention**  | Your brand/domain appears in the **answer text**           |
 | **Citation** | The engine used a page on your domain as a **source link** |
 
 They move independently. A brand can be mentioned constantly and never cited (no link equity), or cited without being named (buried source). Track both or you will misread your own progress.
@@ -57,16 +57,16 @@ cnry visibility-compare my-site --from 2026-05 --to 2026-06 --format json
     "from": { "percent": 0.0, "interval": [0.0, 8.2] },
     "to": { "percent": 12.5, "interval": [4.1, 28.0] },
     "verdict": "within-noise", // <- intervals overlap: NOT a confirmed gain
-    "driftRobust": true
+    "driftRobust": true,
   },
   "continuity": { "status": "ok" },
-  "lowRunCount": false
+  "lowRunCount": false,
 }
 ```
 
 ### The four guardrails that make a comparison trustworthy
 
-1. **Share-of-voice over absolute rate.** `yourMentions / (yourMentions + competitorMentions)`. An engine can become broadly chattier or more reticent about naming *any* vendor between months; absolute citation rate moves with that drift, share-of-voice largely cancels it.
+1. **Share-of-voice over absolute rate.** `yourMentions / (yourMentions + competitorMentions)`. An engine can become broadly chattier or more reticent about naming _any_ vendor between months; absolute citation rate moves with that drift, share-of-voice largely cancels it.
 2. **Confidence intervals, not point estimates.** A Wilson 95% interval on a proportion tells you whether 0% → 12% is a real move or two overlapping clouds. Report `within-noise` honestly — **never present it as a decline or a win**.
 3. **Comparable baskets only.** Compare only the query × provider pairs present in **both** periods. Adding five queries mid-month silently changes the denominator and invents movement that never happened.
 4. **Model-continuity gating.** If the engine's underlying model changed between periods (or the provider label covers a moving target), you cannot attribute the swing to your site. Mark it `model-discontinuous` and make no directional claim.
@@ -77,7 +77,7 @@ cnry visibility-compare my-site --from 2026-05 --to 2026-06 --format json
 | ------------------------ | ----------------------------------------------------------- |
 | 1                        | Nothing. This is a spot check, not a measurement.           |
 | 2-4                      | Direction only, with explicit "not statistically resolved". |
-| **>= 5**                 | **Minimum for a `moved` vs `within-noise` verdict**          |
+| **>= 5**                 | **Minimum for a `moved` vs `within-noise` verdict**         |
 | 10+                      | Tight enough intervals to resolve moderate changes          |
 
 Fewer than ~5 sweeps makes the interval so wide that almost every real change reads as noise. This is why AEO monitoring must be **scheduled and unattended** — a tool you run by hand when you remember will never clear the floor.
@@ -88,7 +88,7 @@ Every sweep is `queries × providers` LLM calls. Ten queries across four engines
 
 - Start with **one** grounded engine and a **free tier** to establish the baseline and prove the signal is useful
 - Add engines deliberately, once you know which ones actually cite your category
-- Keep the query basket **small and stable** — basket churn destroys comparability (guardrail 3) *and* multiplies cost
+- Keep the query basket **small and stable** — basket churn destroys comparability (guardrail 3) _and_ multiplies cost
 
 ### Beware measurement surfaces that can't fail
 
@@ -105,7 +105,7 @@ competitors: google.com=10, mapbox.com=10, openstreetmap.org=10
 index coverage: 90% (38/42 indexed in Google Search Console)
 ```
 
-The lesson: **classic SEO health does not imply AEO visibility**. That site ranked #3.9 for its own brand name in Google and had 90% index coverage — while being cited in *zero* of ten category queries. Brand search and category discovery are different games. Measure the one you actually care about.
+The lesson: **classic SEO health does not imply AEO visibility**. That site ranked #3.9 for its own brand name in Google and had 90% index coverage — while being cited in _zero_ of ten category queries. Brand search and category discovery are different games. Measure the one you actually care about.
 
 ### Verify your measurement is real, not a false green
 

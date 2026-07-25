@@ -11,8 +11,8 @@ Putting an agent-facing surface behind interactive edge auth — Cloudflare Acce
 
 The mismatch is structural:
 
-| Client            | Authenticates with                  | Can complete an interactive login? |
-| ----------------- | ----------------------------------- | ---------------------------------- |
+| Client            | Authenticates with                   | Can complete an interactive login? |
+| ----------------- | ------------------------------------ | ---------------------------------- |
 | Browser (human)   | Session cookie after an IdP redirect | Yes                                |
 | MCP adapter / CLI | `Authorization: Bearer <token>`      | **No**                             |
 
@@ -28,7 +28,9 @@ An agent sends a bearer token and expects JSON. Edge auth ignores the token, iss
   "name": "Agent Platform",
   "domain": "agent.example.com",
   "type": "self_hosted",
-  "policies": [{ "decision": "allow", "include": [{ "email_domain": "example.com" }] }]
+  "policies": [
+    { "decision": "allow", "include": [{ "email_domain": "example.com" }] },
+  ],
 }
 ```
 
@@ -58,7 +60,7 @@ location: https://your-team.cloudflareaccess.com/cdn-cgi/access/login/...
                  "include": [{ "email_domain": { "domain": "example.com" } }] }] }
 ```
 
-"Bypass" here means **bypass the *edge* gate**, not "unauthenticated". The API keeps enforcing its own bearer tokens — you have simply moved the check to the layer that can actually evaluate a token.
+"Bypass" here means **bypass the _edge_ gate**, not "unauthenticated". The API keeps enforcing its own bearer tokens — you have simply moved the check to the layer that can actually evaluate a token.
 
 ### Verify all three behaviours explicitly
 

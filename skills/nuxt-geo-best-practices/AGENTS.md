@@ -51,7 +51,7 @@ These rules synthesize:
    - Authoritative tone and Fluency optimization show moderate gains
    - **Keyword stuffing (classic SEO) FAILS on generative engines** — do not bring SEO keyword density habits into GEO
 2. **Industry GEO playbooks** (Search Engine Land, Semrush AI Visibility Index, Backlinko) — entity clarity, multi-platform presence, sentiment, and measurement frameworks observed across 2,500+ tracked prompts on Google AI Mode and ChatGPT.
-3. **Production AEO audit data (2026)** — a 41-page Nuxt site audited by an automated AEO scoring engine, plus multi-sweep visibility tracking across four answer engines. Source of the factor-weight table below, the three consistently-failing factors, and the statistical guardrails in `measure-aeo-visibility`. Key observation: the site had *complete* GEO infrastructure (`llms.txt`, valid schema, sitemap, 90% Google index coverage) and was still cited in **0 of 10** category queries — infrastructure is necessary, not sufficient.
+3. **Production AEO audit data (2026)** — a 41-page Nuxt site audited by an automated AEO scoring engine, plus multi-sweep visibility tracking across four answer engines. Source of the factor-weight table below, the three consistently-failing factors, and the statistical guardrails in `measure-aeo-visibility`. Key observation: the site had _complete_ GEO infrastructure (`llms.txt`, valid schema, sitemap, 90% Google index coverage) and was still cited in **0 of 10** category queries — infrastructure is necessary, not sufficient.
 
 ## Rule Categories by Priority
 
@@ -65,26 +65,26 @@ These rules synthesize:
 
 ### Observed audit weights (production AEO audit tool, 2026)
 
-Where the arxiv paper gives you *which levers move visibility*, an automated AEO audit gives you *how a scoring engine actually weights a page*. These weights come from a production audit of a 41-page Nuxt site and are useful for **prioritising remediation** when everything is failing at once:
+Where the arxiv paper gives you _which levers move visibility_, an automated AEO audit gives you _how a scoring engine actually weights a page_. These weights come from a production audit of a 41-page Nuxt site and are useful for **prioritising remediation** when everything is failing at once:
 
-| Factor                          | Weight | Typical score | Notes                                             |
-| ------------------------------- | -----: | ------------: | ------------------------------------------------- |
-| Structured Data (JSON-LD)       |    12% |        Partial | `entity-organization-schema`                      |
-| Content Depth                   |    10% |           Pass | `content-statistics`, `content-self-contained-chunks` |
-| Citations & Authority Signals   |     8% |        Partial | `content-citations`                               |
-| **E-E-A-T Signals**             |  **8%** |    **Fail (26)** | `entity-author-schema` — worst common failure  |
-| **FAQ Content**                 |  **8%** |    **Fail (31)** | `entity-faq-howto-schema`                      |
-| Schema Completeness             |     8% |           Pass | `entity-faq-howto-schema`                         |
-| Content Freshness               |     7% |        Partial | `page-canonical-and-fresh`                        |
-| Entity Consistency              |     7% |        Partial | title / `og:title` / schema `name` must align     |
-| Content Extractability          |     6% |        Partial | `content-self-contained-chunks`                   |
-| **Definition Blocks**           |  **6%** |    **Fail (12)** | `content-definition-blocks` — *lowest scoring* |
-| Named Entities                  |     6% |           Pass | `entity-organization-schema`                      |
-| Snippet Eligibility             |     6% |           Pass | —                                                 |
-| AI Access Files (llms.txt)      |     5% |           Pass | `ai-llms-txt`                                     |
-| Schema Validity                 |     5% |           Pass | —                                                 |
-| Technical SEO                   |     5% |           Pass | sibling skill `nuxt-seo-best-practices`           |
-| AI Crawler Access               |     4% |        Partial | `ai-robots-allowlist`                             |
+| Factor                        | Weight | Typical score | Notes                                                 |
+| ----------------------------- | -----: | ------------: | ----------------------------------------------------- |
+| Structured Data (JSON-LD)     |    12% |       Partial | `entity-organization-schema`                          |
+| Content Depth                 |    10% |          Pass | `content-statistics`, `content-self-contained-chunks` |
+| Citations & Authority Signals |     8% |       Partial | `content-citations`                                   |
+| **E-E-A-T Signals**           | **8%** | **Fail (26)** | `entity-author-schema` — worst common failure         |
+| **FAQ Content**               | **8%** | **Fail (31)** | `entity-faq-howto-schema`                             |
+| Schema Completeness           |     8% |          Pass | `entity-faq-howto-schema`                             |
+| Content Freshness             |     7% |       Partial | `page-canonical-and-fresh`                            |
+| Entity Consistency            |     7% |       Partial | title / `og:title` / schema `name` must align         |
+| Content Extractability        |     6% |       Partial | `content-self-contained-chunks`                       |
+| **Definition Blocks**         | **6%** | **Fail (12)** | `content-definition-blocks` — _lowest scoring_        |
+| Named Entities                |     6% |          Pass | `entity-organization-schema`                          |
+| Snippet Eligibility           |     6% |          Pass | —                                                     |
+| AI Access Files (llms.txt)    |     5% |          Pass | `ai-llms-txt`                                         |
+| Schema Validity               |     5% |          Pass | —                                                     |
+| Technical SEO                 |     5% |          Pass | sibling skill `nuxt-seo-best-practices`               |
+| AI Crawler Access             |     4% |       Partial | `ai-robots-allowlist`                                 |
 
 **The three consistently-failing factors — E-E-A-T (8%), FAQ Content (8%), Definition Blocks (6%) — total 22% of the score and are among the cheapest to fix.** Sites routinely ship perfect `llms.txt`, valid schema, and 90% Google index coverage while scoring 0 on all three. Start there.
 
@@ -1124,8 +1124,8 @@ This rule is about **content shape**, not markup. `entity-faq-howto-schema` cove
         CDN point of presence near the user, rather than in a single origin
         region. In Nuxt 4 this means the Nitro server bundle runs as a
         Cloudflare Worker or Vercel Edge Function, typically returning HTML in
-        <strong>~50ms</strong> versus <strong>~250ms</strong> from a single-region
-        Node origin.
+        <strong>~50ms</strong> versus <strong>~250ms</strong> from a
+        single-region Node origin.
       </p>
     </section>
 
@@ -1159,11 +1159,11 @@ A liftable definition is one sentence, and it follows a rigid shape:
 
 > **`<Term>`** is a **`<category>`** that **`<distinguishing property>`**.
 
-| Weak                                          | Liftable                                                                                    |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| "Hydration is important for performance."     | "**Hydration** is the process where Vue attaches event listeners to server-rendered HTML."   |
-| "D1 is great for edge apps."                  | "**Cloudflare D1** is a SQLite-based database that runs at the edge with sub-10ms reads."    |
-| "Our API is fast."                            | "**The Maps API** is a REST geocoding service returning results in **<40ms** at p95."        |
+| Weak                                      | Liftable                                                                                   |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------ |
+| "Hydration is important for performance." | "**Hydration** is the process where Vue attaches event listeners to server-rendered HTML." |
+| "D1 is great for edge apps."              | "**Cloudflare D1** is a SQLite-based database that runs at the edge with sub-10ms reads."  |
+| "Our API is fast."                        | "**The Maps API** is a REST geocoding service returning results in **<40ms** at p95."      |
 
 Put it in the **first sentence** after the heading. Engines heavily weight lead position within a chunk.
 
@@ -1218,12 +1218,12 @@ useHead({
 
 Engines match the user's prompt against your heading text. Mirror the prompt literally:
 
-| Clever heading            | Question-shaped heading                    |
-| ------------------------- | ------------------------------------------ |
-| `## The Magic of Islands` | `## What are Nuxt Islands?`                |
-| `## Getting Started`      | `## How to install Nuxt 4`                 |
-| `## Under the Hood`       | `## How does Nuxt hydration work?`         |
-| `## Pricing`              | `## How much does Nuxt Studio cost?`       |
+| Clever heading            | Question-shaped heading              |
+| ------------------------- | ------------------------------------ |
+| `## The Magic of Islands` | `## What are Nuxt Islands?`          |
+| `## Getting Started`      | `## How to install Nuxt 4`           |
+| `## Under the Hood`       | `## How does Nuxt hydration work?`   |
+| `## Pricing`              | `## How much does Nuxt Studio cost?` |
 
 This is not keyword stuffing (see `content-no-keyword-stuffing`) — you write the question **once**, in the heading, and answer it immediately. Stuffing is repeating the phrase throughout the body.
 
@@ -1231,10 +1231,10 @@ This is not keyword stuffing (see `content-no-keyword-stuffing`) — you write t
 
 Each `<li>` must survive extraction on its own — name the file, the command, and the expected result. "Then deploy it" is useless once chunked away from step 2.
 
-| Weak step             | Liftable step                                                            |
-| --------------------- | ------------------------------------------------------------------------ |
-| "Configure the file." | "In `nuxt.config.ts`, set `nitro.preset` to `cloudflare-pages`."          |
-| "Then deploy it."     | "Run `wrangler pages deploy .output/public`. First deploy takes ~30s."    |
+| Weak step             | Liftable step                                                          |
+| --------------------- | ---------------------------------------------------------------------- |
+| "Configure the file." | "In `nuxt.config.ts`, set `nitro.preset` to `cloudflare-pages`."       |
+| "Then deploy it."     | "Run `wrangler pages deploy .output/public`. First deploy takes ~30s." |
 
 Wrap real procedures in `HowTo` JSON-LD as well — see `entity-faq-howto-schema`.
 
@@ -2433,7 +2433,7 @@ Worse, two different things get conflated constantly:
 
 | Metric       | Meaning                                                    |
 | ------------ | ---------------------------------------------------------- |
-| **Mention**  | Your brand/domain appears in the **answer text**            |
+| **Mention**  | Your brand/domain appears in the **answer text**           |
 | **Citation** | The engine used a page on your domain as a **source link** |
 
 They move independently. A brand can be mentioned constantly and never cited (no link equity), or cited without being named (buried source). Track both or you will misread your own progress.
@@ -2475,16 +2475,16 @@ cnry visibility-compare my-site --from 2026-05 --to 2026-06 --format json
     "from": { "percent": 0.0, "interval": [0.0, 8.2] },
     "to": { "percent": 12.5, "interval": [4.1, 28.0] },
     "verdict": "within-noise", // <- intervals overlap: NOT a confirmed gain
-    "driftRobust": true
+    "driftRobust": true,
   },
   "continuity": { "status": "ok" },
-  "lowRunCount": false
+  "lowRunCount": false,
 }
 ```
 
 ### The four guardrails that make a comparison trustworthy
 
-1. **Share-of-voice over absolute rate.** `yourMentions / (yourMentions + competitorMentions)`. An engine can become broadly chattier or more reticent about naming *any* vendor between months; absolute citation rate moves with that drift, share-of-voice largely cancels it.
+1. **Share-of-voice over absolute rate.** `yourMentions / (yourMentions + competitorMentions)`. An engine can become broadly chattier or more reticent about naming _any_ vendor between months; absolute citation rate moves with that drift, share-of-voice largely cancels it.
 2. **Confidence intervals, not point estimates.** A Wilson 95% interval on a proportion tells you whether 0% → 12% is a real move or two overlapping clouds. Report `within-noise` honestly — **never present it as a decline or a win**.
 3. **Comparable baskets only.** Compare only the query × provider pairs present in **both** periods. Adding five queries mid-month silently changes the denominator and invents movement that never happened.
 4. **Model-continuity gating.** If the engine's underlying model changed between periods (or the provider label covers a moving target), you cannot attribute the swing to your site. Mark it `model-discontinuous` and make no directional claim.
@@ -2495,7 +2495,7 @@ cnry visibility-compare my-site --from 2026-05 --to 2026-06 --format json
 | ------------------------ | ----------------------------------------------------------- |
 | 1                        | Nothing. This is a spot check, not a measurement.           |
 | 2-4                      | Direction only, with explicit "not statistically resolved". |
-| **>= 5**                 | **Minimum for a `moved` vs `within-noise` verdict**          |
+| **>= 5**                 | **Minimum for a `moved` vs `within-noise` verdict**         |
 | 10+                      | Tight enough intervals to resolve moderate changes          |
 
 Fewer than ~5 sweeps makes the interval so wide that almost every real change reads as noise. This is why AEO monitoring must be **scheduled and unattended** — a tool you run by hand when you remember will never clear the floor.
@@ -2506,7 +2506,7 @@ Every sweep is `queries × providers` LLM calls. Ten queries across four engines
 
 - Start with **one** grounded engine and a **free tier** to establish the baseline and prove the signal is useful
 - Add engines deliberately, once you know which ones actually cite your category
-- Keep the query basket **small and stable** — basket churn destroys comparability (guardrail 3) *and* multiplies cost
+- Keep the query basket **small and stable** — basket churn destroys comparability (guardrail 3) _and_ multiplies cost
 
 ### Beware measurement surfaces that can't fail
 
@@ -2523,7 +2523,7 @@ competitors: google.com=10, mapbox.com=10, openstreetmap.org=10
 index coverage: 90% (38/42 indexed in Google Search Console)
 ```
 
-The lesson: **classic SEO health does not imply AEO visibility**. That site ranked #3.9 for its own brand name in Google and had 90% index coverage — while being cited in *zero* of ten category queries. Brand search and category discovery are different games. Measure the one you actually care about.
+The lesson: **classic SEO health does not imply AEO visibility**. That site ranked #3.9 for its own brand name in Google and had 90% index coverage — while being cited in _zero_ of ten category queries. Brand search and category discovery are different games. Measure the one you actually care about.
 
 ### Verify your measurement is real, not a false green
 

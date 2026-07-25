@@ -46,8 +46,8 @@ This rule is about **content shape**, not markup. `entity-faq-howto-schema` cove
         CDN point of presence near the user, rather than in a single origin
         region. In Nuxt 4 this means the Nitro server bundle runs as a
         Cloudflare Worker or Vercel Edge Function, typically returning HTML in
-        <strong>~50ms</strong> versus <strong>~250ms</strong> from a single-region
-        Node origin.
+        <strong>~50ms</strong> versus <strong>~250ms</strong> from a
+        single-region Node origin.
       </p>
     </section>
 
@@ -81,11 +81,11 @@ A liftable definition is one sentence, and it follows a rigid shape:
 
 > **`<Term>`** is a **`<category>`** that **`<distinguishing property>`**.
 
-| Weak                                          | Liftable                                                                                    |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| "Hydration is important for performance."     | "**Hydration** is the process where Vue attaches event listeners to server-rendered HTML."   |
-| "D1 is great for edge apps."                  | "**Cloudflare D1** is a SQLite-based database that runs at the edge with sub-10ms reads."    |
-| "Our API is fast."                            | "**The Maps API** is a REST geocoding service returning results in **<40ms** at p95."        |
+| Weak                                      | Liftable                                                                                   |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------ |
+| "Hydration is important for performance." | "**Hydration** is the process where Vue attaches event listeners to server-rendered HTML." |
+| "D1 is great for edge apps."              | "**Cloudflare D1** is a SQLite-based database that runs at the edge with sub-10ms reads."  |
+| "Our API is fast."                        | "**The Maps API** is a REST geocoding service returning results in **<40ms** at p95."      |
 
 Put it in the **first sentence** after the heading. Engines heavily weight lead position within a chunk.
 
@@ -140,12 +140,12 @@ useHead({
 
 Engines match the user's prompt against your heading text. Mirror the prompt literally:
 
-| Clever heading            | Question-shaped heading                    |
-| ------------------------- | ------------------------------------------ |
-| `## The Magic of Islands` | `## What are Nuxt Islands?`                |
-| `## Getting Started`      | `## How to install Nuxt 4`                 |
-| `## Under the Hood`       | `## How does Nuxt hydration work?`         |
-| `## Pricing`              | `## How much does Nuxt Studio cost?`       |
+| Clever heading            | Question-shaped heading              |
+| ------------------------- | ------------------------------------ |
+| `## The Magic of Islands` | `## What are Nuxt Islands?`          |
+| `## Getting Started`      | `## How to install Nuxt 4`           |
+| `## Under the Hood`       | `## How does Nuxt hydration work?`   |
+| `## Pricing`              | `## How much does Nuxt Studio cost?` |
 
 This is not keyword stuffing (see `content-no-keyword-stuffing`) — you write the question **once**, in the heading, and answer it immediately. Stuffing is repeating the phrase throughout the body.
 
@@ -153,10 +153,10 @@ This is not keyword stuffing (see `content-no-keyword-stuffing`) — you write t
 
 Each `<li>` must survive extraction on its own — name the file, the command, and the expected result. "Then deploy it" is useless once chunked away from step 2.
 
-| Weak step             | Liftable step                                                            |
-| --------------------- | ------------------------------------------------------------------------ |
-| "Configure the file." | "In `nuxt.config.ts`, set `nitro.preset` to `cloudflare-pages`."          |
-| "Then deploy it."     | "Run `wrangler pages deploy .output/public`. First deploy takes ~30s."    |
+| Weak step             | Liftable step                                                          |
+| --------------------- | ---------------------------------------------------------------------- |
+| "Configure the file." | "In `nuxt.config.ts`, set `nitro.preset` to `cloudflare-pages`."       |
+| "Then deploy it."     | "Run `wrangler pages deploy .output/public`. First deploy takes ~30s." |
 
 Wrap real procedures in `HowTo` JSON-LD as well — see `entity-faq-howto-schema`.
 
