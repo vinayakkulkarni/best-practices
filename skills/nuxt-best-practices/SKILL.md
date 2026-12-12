@@ -9,7 +9,7 @@ metadata:
 
 # Nuxt Best Practices
 
-Comprehensive performance optimization guide for Nuxt 4 applications (current: Nuxt 4.5, with notes for 3.x apps approaching EOL). Contains 23 rules across 9 categories, prioritized by impact to guide automated refactoring and code generation.
+Comprehensive performance optimization guide for Nuxt 4 applications (current: Nuxt 4.6/4.7, with notes for 3.x apps approaching EOL). Contains 30 rules across 11 categories, prioritized by impact to guide automated refactoring and code generation.
 
 ## When to Apply
 
@@ -22,6 +22,8 @@ Reference these guidelines when:
 - Working with Nuxt modules and plugins
 - Configuring rendering modes (SSR, SSG, SPA, 4.5 experimental SSR streaming)
 - Using layouts, named views, and NuxtLink prefetching (Nuxt 4.5 conventions)
+- Auditing the dependency graph (duplicate Vue copies, prerelease pins)
+- Wiring theme (color mode), analytics, or a manual deploy path
 
 ## Rule Categories by Priority
 
@@ -36,6 +38,8 @@ Reference these guidelines when:
 | 7        | Type Safety                 | MEDIUM      | `types-`     |
 | 8        | Modules & Plugins           | LOW-MEDIUM  | `modules-`   |
 | 9        | Performance & Deployment    | LOW         | `perf-`      |
+| 10       | Dependency Resolution       | CRITICAL    | `deps-`      |
+| 11       | Analytics & Tracking        | HIGH        | `analytics-` |
 
 ## Quick Reference
 
@@ -56,6 +60,7 @@ Reference these guidelines when:
 - `imports-type-locations` - Place types in dedicated directories (app/types, shared/types, server/types)
 - `imports-composable-exports` - Composables export functions only, not types
 - `imports-direct-composable-imports` - Use direct imports between composables
+- `imports-nitro-auto-imports` - With `future.compatibilityVersion: 5`, Nitro server auto-imports are off; import helpers from `nuxt/server`
 
 ### 3. Server & API Routes (HIGH)
 
@@ -76,6 +81,7 @@ Reference these guidelines when:
 ### 5. State Management (MEDIUM-HIGH)
 
 - `state-use-state` - Use useState for SSR-safe shared state
+- `state-color-mode-single-source` - Read `useColorMode()` from @nuxtjs/color-mode only, never VueUse `useDark`/`useColorMode` (theme FOUC)
 - `state-pinia-setup` - Set up Pinia correctly with Nuxt
 - `state-hydration` - Handle hydration mismatches properly
 - `state-computed-over-watch` - Prefer computed over watch for derived state
@@ -107,6 +113,17 @@ Reference these guidelines when:
 - `perf-image-optimization` - Use nuxt/image for optimized images
 - `perf-font-loading` - Configure font loading strategy
 - `perf-caching-headers` - Set appropriate cache headers
+- `perf-local-build-env` - Export the CI build env before a local `wrangler deploy`; grep `.output/public/_nuxt/` for `localhost`
+
+### 10. Dependency Resolution (CRITICAL)
+
+- `deps-single-framework-copy` - One copy of every Vue runtime package, or SSR throws `NUXT_E1001` on some isolates only
+- `deps-exact-prerelease-pins` - Pin prereleases exactly; a caret can resolve branch builds and install a second copy
+- `deps-list-direct-imports` - Declare every package you import, even when it currently arrives transitively
+
+### 11. Analytics & Tracking (HIGH)
+
+- `analytics-fanout` - One typed `track()` composable fanning out to every tracker, with bot filtering and ingestion proof
 
 ## How to Use
 

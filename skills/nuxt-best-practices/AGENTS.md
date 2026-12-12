@@ -5,7 +5,7 @@
 
 # Nuxt Best Practices
 
-Comprehensive performance optimization guide for Nuxt 4 applications (current: Nuxt 4.5, with notes for 3.x apps approaching EOL). Contains 23 rules across 9 categories, prioritized by impact to guide automated refactoring and code generation.
+Comprehensive performance optimization guide for Nuxt 4 applications (current: Nuxt 4.6/4.7, with notes for 3.x apps approaching EOL). Contains 30 rules across 11 categories, prioritized by impact to guide automated refactoring and code generation.
 
 ## When to Apply
 
@@ -18,6 +18,8 @@ Reference these guidelines when:
 - Working with Nuxt modules and plugins
 - Configuring rendering modes (SSR, SSG, SPA, 4.5 experimental SSR streaming)
 - Using layouts, named views, and NuxtLink prefetching (Nuxt 4.5 conventions)
+- Auditing the dependency graph (duplicate Vue copies, prerelease pins)
+- Wiring theme (color mode), analytics, or a manual deploy path
 
 ## Rule Categories by Priority
 
@@ -32,6 +34,8 @@ Reference these guidelines when:
 | 7        | Type Safety                 | MEDIUM      | `types-`     |
 | 8        | Modules & Plugins           | LOW-MEDIUM  | `modules-`   |
 | 9        | Performance & Deployment    | LOW         | `perf-`      |
+| 10       | Dependency Resolution       | CRITICAL    | `deps-`      |
+| 11       | Analytics & Tracking        | HIGH        | `analytics-` |
 
 ## Quick Reference
 
@@ -52,6 +56,7 @@ Reference these guidelines when:
 - `imports-type-locations` - Place types in dedicated directories (app/types, shared/types, server/types)
 - `imports-composable-exports` - Composables export functions only, not types
 - `imports-direct-composable-imports` - Use direct imports between composables
+- `imports-nitro-auto-imports` - With `future.compatibilityVersion: 5`, Nitro server auto-imports are off; import helpers from `nuxt/server`
 
 ### 3. Server & API Routes (HIGH)
 
@@ -72,6 +77,7 @@ Reference these guidelines when:
 ### 5. State Management (MEDIUM-HIGH)
 
 - `state-use-state` - Use useState for SSR-safe shared state
+- `state-color-mode-single-source` - Read `useColorMode()` from @nuxtjs/color-mode only, never VueUse `useDark`/`useColorMode` (theme FOUC)
 - `state-pinia-setup` - Set up Pinia correctly with Nuxt
 - `state-hydration` - Handle hydration mismatches properly
 - `state-computed-over-watch` - Prefer computed over watch for derived state
@@ -103,6 +109,17 @@ Reference these guidelines when:
 - `perf-image-optimization` - Use nuxt/image for optimized images
 - `perf-font-loading` - Configure font loading strategy
 - `perf-caching-headers` - Set appropriate cache headers
+- `perf-local-build-env` - Export the CI build env before a local `wrangler deploy`; grep `.output/public/_nuxt/` for `localhost`
+
+### 10. Dependency Resolution (CRITICAL)
+
+- `deps-single-framework-copy` - One copy of every Vue runtime package, or SSR throws `NUXT_E1001` on some isolates only
+- `deps-exact-prerelease-pins` - Pin prereleases exactly; a caret can resolve branch builds and install a second copy
+- `deps-list-direct-imports` - Declare every package you import, even when it currently arrives transitively
+
+### 11. Analytics & Tracking (HIGH)
+
+- `analytics-fanout` - One typed `track()` composable fanning out to every tracker, with bot filtering and ingestion proof
 
 ## How to Use
 
@@ -128,6 +145,168 @@ For the complete guide with all rules expanded: `AGENTS.md`
 ---
 
 # Detailed Rules
+
+### Fan Out Analytics Through One Typed track() Call
+
+**Impact:** HIGH - Keeps every tracker in sync, keeps event names typo-proof, and stops automation traffic from polluting the numbers
+
+## Fan Out Analytics Through One Typed `track()` Call
+
+Most sites end up with several analytics destinations — a pageview tool, a product-events tool, and sometimes a third for campaigns. Calling each vendor's global directly from components produces three problems that are expensive to unpick later:
+
+- **Name drift.** `signup`, `Signup` and `user_signup` all mean the same thing, so no report reconciles.
+- **Silent gaps.** A new event is wired to one vendor and forgotten in the others.
+- **No single place to respect opt-outs, consent, or automation traffic.**
+
+The fix is one typed composable that every call site uses, and adapters underneath it.
+
+**Incorrect (vendor globals scattered through the app):**
+
+```vue
+<script setup lang="ts">
+  // ❌ three different APIs, three chances to typo an event name
+  window.plausible?.('Signup');
+  window.openpanel?.track('signup', { plan: 'pro' });
+  window.posthog?.capture('user_signup', { plan: 'pro' });
+</script>
+```
+
+**Correct (one call, typed, fanning out):**
+
+```ts
+// app/composables/use-analytics.ts
+export type AnalyticsEvent =
+  'pricing_view' | 'signup' | 'checkout_start' | 'checkout_complete';
+
+export type EventProps = Record<string, string | number | boolean>;
+
+interface Adapter {
+  track: (event: AnalyticsEvent, props: EventProps) => void;
+}
+
+/** Build the fan-out from injected sinks so it is testable without a browser. */
+export function createAnalytics(adapters: Adapter[], isAutomation = false) {
+  return {
+    track(event: AnalyticsEvent, props: EventProps = {}) {
+      if (isAutomation) return; // headless QA, crawlers, screenshot bots
+      for (const adapter of adapters) adapter.track(event, props);
+    },
+  };
+}
+
+export function useAnalytics() {
+  const config = useRuntimeConfig();
+  const isAutomation = import.meta.client && navigator.webdriver === true;
+
+  const adapters: Adapter[] = [
+    {
+      track: (event, props) => {
+        // queue stub installed by the vendor's snippet owns `window.plausible`
+        window.plausible?.(event, { props });
+      },
+    },
+    {
+      track: (event, props) => {
+        window.openpanel?.track(event, props);
+      },
+    },
+  ];
+
+  return createAnalytics(adapters, isAutomation);
+}
+```
+
+```vue
+<script setup lang="ts">
+  // ✅ one import, one event vocabulary, every destination
+  const { track } = useAnalytics();
+
+  track('pricing_view', { plan: 'pro' });
+</script>
+```
+
+### IDs live in runtime config, never in source
+
+```ts
+// nuxt.config.ts
+export default defineNuxtConfig({
+  runtimeConfig: {
+    public: {
+      analytics: {
+        plausible: { domain: '', scriptId: '' }, // NUXT_PUBLIC_ANALYTICS_PLAUSIBLE_*
+        openpanel: { clientId: '' },
+      },
+    },
+  },
+});
+```
+
+A tracker ID hardcoded in a component cannot be changed per environment, and it leaks into every preview deployment. Read it from `runtimeConfig.public` so staging and production send to different projects (or nowhere).
+
+### Three traps that look like "analytics is broken"
+
+1. **Plausible's current `pa-*.js` needs the official snippet, not just the script tag.** A helper module that only appends `<script src="…/pa-XXXX.js">` never boots it, because the script expects the queue function and `plausible.init()` to exist first:
+
+   ```html
+   <!-- ✅ the snippet that actually boots the script -->
+   <script>
+     window.plausible =
+       window.plausible ||
+       function () {
+         (plausible.q = plausible.q || []).push(arguments);
+       };
+     plausible.init =
+       plausible.init ||
+       function (opts) {
+         plausible.o = opts || {};
+       };
+     plausible.init();
+   </script>
+   <script async src="https://analytics.example.com/js/pa-XXXX.js"></script>
+   ```
+
+   If the queue stub is missing, calls throw or vanish and the network tab shows no beacon at all.
+
+2. **Self-hosted OpenPanel rejects unknown origins.** The project's allowed-origins setting must list the **exact** origin (`https://analytics.example.com`, not `example.com` and not a wildcard). A missing origin returns a 401 on every beacon — including from `http://localhost:3000`, which is expected and not a bug.
+
+3. **A 2xx from the beacon endpoint is not proof of ingestion.** A bot-guard or a proxy can accept the request and discard the payload. Confirm the event in the vendor's own UI (or its events table) after one manual interaction; only then trust the dashboard.
+
+### Test that one call reaches every handle
+
+```ts
+// tests/unit/analytics-fanout.test.ts
+import { describe, expect, it, vi } from 'vitest';
+import { createAnalytics } from '~/composables/use-analytics';
+
+describe('analytics fan-out', () => {
+  it('delivers one track() to every adapter', () => {
+    const a = { track: vi.fn() };
+    const b = { track: vi.fn() };
+    const c = { track: vi.fn() };
+
+    createAnalytics([a, b, c]).track('signup', { plan: 'pro' });
+
+    for (const adapter of [a, b, c]) {
+      expect(adapter.track).toHaveBeenCalledOnce();
+      expect(adapter.track).toHaveBeenCalledWith('signup', { plan: 'pro' });
+    }
+  });
+
+  it('sends nothing from an automation browser', () => {
+    const adapter = { track: vi.fn() };
+
+    createAnalytics([adapter], true).track('signup');
+
+    expect(adapter.track).not.toHaveBeenCalled();
+  });
+});
+```
+
+The second test is the one that keeps your data honest: automated QA runs and headless crawlers otherwise inflate every funnel step, and there is no way to subtract them later.
+
+Reference: [Plausible script docs](https://plausible.io/docs/plausible-script) · [OpenPanel SDK docs](https://openpanel.dev/docs) · [MDN `navigator.webdriver`](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/webdriver)
+
+---
 
 ### Use the enabled Option for Conditional Data Fetching (Nuxt 4.5+)
 
@@ -738,6 +917,275 @@ Reference: [Nuxt Data Fetching](https://nuxt.com/docs/getting-started/data-fetch
 
 ---
 
+### Pin Prereleases Exactly — a Caret Installs a Second Copy
+
+**Impact:** HIGH - A caret range on a prerelease can resolve branch builds and duplicate the framework, breaking SSR only in production
+
+## Pin Prereleases Exactly — a Caret Installs a Second Copy
+
+A caret on a stable version means "same major". A caret on a **prerelease** means something much wider and much less predictable.
+
+Semver orders prereleases by dot-separated identifiers, so `3.6.0-rc.8 < 3.6.0-rc.9 < 3.6.0`. Package publishers also ship per-commit branch builds, and those are _higher_ than the release they were cut from: `1.0.0-rc.4-3f2a91c > 1.0.0-rc.4`. A range like `^1.0.0-rc.4` is therefore satisfied by `1.0.0-rc.4-<hash>` — a build nobody asked for, from a branch nobody is tracking.
+
+Two consequences follow, and they compound:
+
+1. **You get an unreleased build.** Not the tag you reviewed.
+2. **The duplicate-copy bug appears.** Your prerelease cannot satisfy the stable caret range that a sibling package (Nuxt included) declares for the same library, so the resolver installs both. For Vue that means two runtimes, and SSR starts throwing `NUXT_E1001` on some isolates only.
+
+**Incorrect (caret on a prerelease):**
+
+```jsonc
+// package.json
+{
+  "dependencies": {
+    "vue": "^3.6.0-rc.8", // ❌ resolves rc.9, branch builds, or both copies
+    "drizzle-orm": "^1.0.0-rc.4", // ❌ resolves 1.0.0-rc.4-<sha> branch builds
+    "drizzle-kit": "^1.0.0-rc.4",
+  },
+}
+```
+
+**Correct (exact pin for every prerelease):**
+
+```jsonc
+// package.json
+{
+  "dependencies": {
+    "vue": "3.6.0-rc.8", // ✅ exact — no drift, no branch builds
+    "drizzle-orm": "1.0.0-rc.4",
+    "drizzle-kit": "1.0.0-rc.4",
+  },
+}
+```
+
+The same rule applies to `pnpm-workspace.yaml` catalogs, `overrides` and `peerDependencies` — a caret in a catalog is still a caret:
+
+```yaml
+# pnpm-workspace.yaml
+catalog:
+  vue: 3.6.0-rc.8 # ✅ exact
+  # vue: ^3.6.0-rc.8 ❌
+```
+
+**Detect it before it ships:**
+
+```bash
+# 1. Any range operator sitting directly before a prerelease is a bug
+grep -nE '[\^~>][[:space:]]*"?[0-9]+\.[0-9]+\.[0-9]+-' \
+  package.json packages/*/package.json pnpm-workspace.yaml
+
+# 2. And the graph must still hold exactly one copy of the framework
+pnpm why vue
+```
+
+Keep it mechanical instead of by eye — a small check in CI:
+
+```ts
+// tests/unit/no-caret-on-prerelease.test.ts
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+const MANIFESTS = ['package.json', 'pnpm-workspace.yaml'];
+// a range operator directly before a prerelease version
+const BAD = /[\^~>]\s*['"]?\d+\.\d+\.\d+-[0-9A-Za-z]/;
+
+describe('prerelease pins', () => {
+  it.each(MANIFESTS)('%s uses exact prerelease versions', (file) => {
+    const lines = readFileSync(file, 'utf8').split('\n');
+    const offenders = lines.filter((line) => BAD.test(line));
+    expect(offenders).toEqual([]);
+  });
+});
+```
+
+When you bump, bump the app and the framework's own copy together, then re-run the single-copy assertion from `deps-single-framework-copy`.
+
+Reference: [Semantic Versioning 2.0.0 §11 (precedence)](https://semver.org/#spec-item-11) · [pnpm catalogs](https://pnpm.io/catalogs) · [npm semver ranges](https://docs.npmjs.com/cli/v10/configuring-npm/package-json#dependencies)
+
+---
+
+### List Every Package You Import, Even When It Arrives Transitively
+
+**Impact:** HIGH - Importing a hoisted transitive package works locally and breaks on the next dependency change or on a stricter install
+
+## List Every Package You Import, Even When It Arrives Transitively
+
+If a file imports a package, that package belongs in the `package.json` that owns the file. "It is already installed because Nuxt depends on it" is not a dependency declaration — it is a coincidence of today's hoisting layout.
+
+Three things break the coincidence:
+
+1. **Stricter installs.** `pnpm install --frozen-lockfile` in CI, a workspace split, or a move to strict node-modules resolution removes access to undeclared packages. `Cannot find module 'nitropack/runtime'` appears with no code change.
+2. **Version drift.** Nuxt can bump its own copy of a build-time package at any time. Your import silently starts resolving a different version than the one you tested.
+3. **Unlisted-dependency checks.** Lint rules and dependency analysers (`n/no-extraneous-import`, `knip`) fail the build or report noise you then have to suppress — which is the wrong fix.
+
+**Incorrect (borrowing Nuxt's install):**
+
+```ts
+// server/utils/error.ts
+// ❌ works only because `nitropack` is hoisted out of nuxt's own dependencies
+import { defineNitroPlugin } from 'nitropack/runtime';
+
+export default defineNitroPlugin(() => {});
+```
+
+```jsonc
+// package.json — nothing declares nitropack, yet server code imports it
+{
+  "dependencies": {
+    "nuxt": "^4.6.0",
+  },
+}
+```
+
+**Correct (declare what you import):**
+
+```ts
+// server/plugins/runtime.ts
+// ✅ Nuxt 4.6+ re-exports the server helpers from `nuxt/server`
+import { defineNitroPlugin } from 'nuxt/server';
+```
+
+```bash
+# and if you genuinely need the Nitro package itself, own it
+pnpm add nitropack
+```
+
+```jsonc
+{
+  "dependencies": {
+    "nuxt": "^4.6.0",
+    "nitropack": "^2.14.0", // ✅ declared because server code imports it directly
+  },
+}
+```
+
+**Where this bites hardest in a Nuxt app:**
+
+| Import                            | Belongs in     | Note                                                                  |
+| --------------------------------- | -------------- | --------------------------------------------------------------------- |
+| `from 'nuxt/server'`              | `nuxt`         | 4.6+ — prefer this over reaching into Nitro                           |
+| `from 'nitropack/runtime'`        | `nitropack`    | legacy path; becomes explicit imports under `compatibilityVersion: 5` |
+| `from 'h3'`                       | `h3`           | only when you use h3 APIs Nuxt does not re-export                     |
+| `from 'ofetch'`                   | `ofetch`       | same                                                                  |
+| `from '@vueuse/core'` (in `app/`) | `@vueuse/core` | never rely on a module installing it for you                          |
+
+A quick audit that lists every bare import with no matching declaration:
+
+```bash
+# every distinct bare specifier imported from app/ and server/
+grep -rhoE "from '[^./][^']*'" app server | sed "s/from '//; s/'//" | sort -u
+```
+
+Cross-check that list against `dependencies` + `devDependencies`. Anything present in the first list and absent from the second is an undeclared dependency.
+
+Reference: [pnpm symlinked node_modules structure](https://pnpm.io/symlinked-node-modules-structure) · [eslint-plugin-n `no-extraneous-import`](https://github.com/eslint-community/eslint-plugin-n/blob/master/docs/rules/no-extraneous-import.md) · [Knip](https://knip.dev/) · [Nuxt 4.6 upgrade guide](https://nuxt.com/docs/4.x/getting-started/upgrade)
+
+---
+
+### Keep One Copy of the Vue Runtime
+
+**Impact:** CRITICAL - Two copies of vue make SSR throw NUXT_E1001 on some isolates only, so pages fail intermittently and never reproduce locally
+
+## Keep One Copy of the Vue Runtime
+
+`vue`, `@vue/runtime-core`, `@vue/runtime-dom`, `@vue/server-renderer`, `@vue/shared` and `@vue/reactivity` must resolve to **one** version across the whole dependency graph.
+
+When two copies exist, the Nuxt app instance is created by one copy and read by the other. `tryUseNuxtApp()` asks a different module instance for the current app, `hasInjectionContext()` returns `false`, and every composable that needs the Nuxt instance throws:
+
+```
+NUXT_E1001 · Composable called outside Nuxt context.
+```
+
+The error is misleading: the composable _is_ inside `setup()`. The real cause is a duplicated runtime.
+
+**Why it is so hard to catch:** the duplication is per-bundle, not per-request. A Worker isolate that happened to evaluate the two copies in one order fails; the next isolate succeeds. You get flapping 500s and a prerender that dies on "every page" while dev is perfectly green.
+
+**Incorrect (bump the app's vue and leave Nuxt's copy alone):**
+
+```jsonc
+// package.json — a dependency bot bumps only the direct dependency
+{
+  "dependencies": {
+    "nuxt": "^4.5.2" // resolves vue@3.5.40 internally
+    // pinned separately by a caret on a prerelease, a transitive peer,
+    // or a stale lockfile entry:
+    "vue": "^3.6.0-rc.8" // ❌ second copy of the runtime
+  }
+}
+```
+
+`pnpm why vue` is the first command to run — it prints every chain that pulls a copy in:
+
+```bash
+pnpm why vue
+# vue 3.6.0-rc.8
+# └── my-app
+# vue 3.5.40
+# └─┬ nuxt 4.5.2
+#   └── @nuxt/vite-builder
+```
+
+**Correct (one version, verified in CI):**
+
+```bash
+# 1. Move to the latest stable of every @vue/* package at once
+pnpm up vue @vue/runtime-core @vue/runtime-dom @vue/server-renderer @vue/shared @vue/reactivity
+
+# 2. Collapse whatever the resolver still holds twice
+pnpm dedupe
+
+# 3. Prove it
+pnpm why vue   # a single version line, no second chain
+```
+
+If a transitive dependency pins an older Vue and cannot be upgraded, force one copy with a pnpm override — and keep the reason next to it:
+
+```yaml
+# pnpm-workspace.yaml
+overrides:
+  # some-lib@2 peers vue <3.6 and held a second copy; revisit on its next major
+  vue: 3.6.0
+```
+
+**Add a lockfile assertion so it cannot come back silently:**
+
+```ts
+// tests/unit/single-vue-copy.test.ts
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+const RUNTIME = [
+  'vue',
+  '@vue/runtime-core',
+  '@vue/runtime-dom',
+  '@vue/server-renderer',
+  '@vue/shared',
+  '@vue/reactivity',
+  '@vue/compiler-sfc',
+];
+
+describe('one Vue runtime copy', () => {
+  it.each(RUNTIME)('%s resolves to one version', (name) => {
+    const lockfile = readFileSync('pnpm-lock.yaml', 'utf8');
+    const escaped = name.replace(/[/@.]/g, (c) => `\\${c}`);
+    // matches both `packages:` and `snapshots:` keys, quoted or not
+    const pattern = new RegExp(`^  '?${escaped}@([^:'\\n]+)'?:`, 'gm');
+    const versions = new Set([...lockfile.matchAll(pattern)].map((m) => m[1]));
+
+    expect(
+      [...versions],
+      `${name} resolved to ${versions.size} versions`,
+    ).toHaveLength(1);
+  });
+});
+```
+
+A duplicate also shows up as duplicated state across renders — a value that should persist across a re-render does not, and the behaviour differs per request. That symptom and this error code are the same underlying bug; check the lockfile before you debug the composable.
+
+Reference: [NUXT_E1001 (composable called outside Nuxt context)](https://nuxt.com/docs/4.x/errors/e1001) · [pnpm why](https://pnpm.io/cli/why) · [pnpm dedupe](https://pnpm.io/cli/dedupe) · [nuxt/nuxt#36548](https://github.com/nuxt/nuxt/issues/36548)
+
+---
+
 ### Don't Duplicate Folder Prefix in Component Names
 
 **Impact:** CRITICAL - Prevents redundant component names like TokensTokenCard
@@ -1074,6 +1522,94 @@ import { useToast } from '../toast/use-toast';
 | Server → Server util                      | Auto-import     | `const x = someUtil()`              |
 
 Reference: [Nuxt Auto-imports](https://nuxt.com/docs/guide/concepts/auto-imports)
+
+---
+
+### Import Server Helpers Explicitly Under compatibilityVersion 5
+
+**Impact:** HIGH - Nitro server auto-imports are off in Nuxt 4.6+ when compatibilityVersion is 5, so unimported h3 helpers fail the build
+
+## Import Server Helpers Explicitly Under compatibilityVersion 5
+
+`future.compatibilityVersion: 5` is how you test Nuxt 5 defaults on a Nuxt 4 app. It is not one switch — it flips a group of them at once. One of those defaults is **Nitro server auto-imports off**.
+
+With the flag on, `defineEventHandler`, `getQuery`, `readBody`, `createError` and every other h3/Nitro helper must be imported. So must everything in subdirectories of `server/utils/`. The auto-import compatibility layer that made them ambient is disabled.
+
+**Incorrect (relies on the ambient layer):**
+
+```ts
+// server/api/track.ts
+export default defineEventHandler(async (event) => {
+  // ❌ defineEventHandler is not defined; getQuery is not defined
+  const { id } = getQuery(event);
+  return { id };
+});
+```
+
+```ts
+// server/utils/db.ts
+export function getDb() {
+  /* ... */
+}
+```
+
+```ts
+// server/api/users.ts
+export default defineEventHandler(() => {
+  return getDb(); // ❌ server/utils subdirectories are not auto-imported either
+});
+```
+
+**Correct (explicit imports from `nuxt/server`):**
+
+```ts
+// server/api/track.ts
+import { defineEventHandler, getQuery } from 'nuxt/server';
+
+export default defineEventHandler((event) => {
+  const { id } = getQuery(event);
+  return { id };
+});
+```
+
+```ts
+// server/api/users.ts
+import { defineEventHandler } from 'nuxt/server';
+import { getDb } from '../utils/db';
+
+export default defineEventHandler(() => getDb());
+```
+
+Nuxt 4.6 ships `nuxt/server` as the stable entry point for these helpers, so the same file works on 4.6 and on 5.x without a rewrite.
+
+**When a module has not migrated yet:**
+
+Modules that still import from `#imports` in their server runtime cannot build with the flag on — `#imports` is simply not generated when Nitro auto-imports are off, so the module's own `defineNitroPlugin` call fails to resolve. The escape hatch is to re-enable the layer, explicitly, with the module and version recorded next to it:
+
+```ts
+// nuxt.config.ts
+export default defineNuxtConfig({
+  future: {
+    compatibilityVersion: 5,
+  },
+  experimental: {
+    // @nuxt/content 3.16.x imports defineNitroPlugin from #imports in its
+    // server runtime; remove when it ships explicit `nuxt/server` imports.
+    nitroAutoImports: true,
+  },
+});
+```
+
+Treat `experimental.nitroAutoImports: true` as a dated workaround, not a setting. Leave the comment, and delete both the comment and the flag when the module ships the explicit imports.
+
+**Migration order that keeps the diff readable:**
+
+1. Turn the flag on.
+2. `pnpm build` and fix the "is not defined" / "Cannot resolve #imports" errors file by file — the compiler gives you the exact list.
+3. Add `experimental.nitroAutoImports: true` **only** if the remaining failures are all inside a third-party module.
+4. Re-run the build with the flag removed once that module releases.
+
+Reference: [Nuxt upgrade guide — Testing Nuxt 5](https://nuxt.com/docs/4.x/getting-started/upgrade#testing-nuxt-5) · [Nuxt 4.6 release notes (`nuxt/server`)](https://nuxt.com/blog/v4-6) · [nuxt/nuxt#34142 (`nitroAutoImports` defaults to false)](https://github.com/nuxt/nuxt/issues/34142)
 
 ---
 
@@ -1432,6 +1968,74 @@ Nuxt 4.5 added the `useLayout` composable — a read-only computed ref of the la
 | Outside (app.vue)     | Returns the layout resolved for the current route              |
 
 Reference: [useLayout](https://nuxt.com/docs/api/composables/use-layout)
+
+---
+
+### Export the CI Build Env Before a Local wrangler deploy
+
+**Impact:** HIGH - Building locally reads .env and bakes dev URLs into the client bundle, so the deployed site calls localhost
+
+## Export the CI Build Env Before a Local `wrangler deploy`
+
+Deploying from CI and deploying from your laptop are **not** the same build, even when the command is identical. CI injects its environment into the job; a local shell reads whatever `.env` contains.
+
+For a Nuxt app that difference is fatal, because `runtimeConfig.public` values are inlined into the client bundle **at build time**. If `.env` says `NUXT_PUBLIC_API_BASE=http://localhost:3000`, that URL is now part of a hashed JS chunk in the Worker. Every browser that loads the site calls your laptop.
+
+The deploy succeeds, the Worker is healthy, and the failure only shows up as "sign-in does nothing" on the live URL. Nothing in the build log mentions it.
+
+**Incorrect (build from a dev-configured shell):**
+
+```bash
+# .env — dev values, correct for `nuxt dev`, wrong for a deploy
+# NUXT_PUBLIC_API_BASE=http://localhost:3000
+# NUXT_PUBLIC_APP_ENV=development
+
+pnpm build          # ❌ bakes localhost into .output/public/_nuxt/*
+wrangler deploy     # ❌ ships a Worker that calls the developer's machine
+```
+
+**Correct (replicate the CI job's build env, then verify the output):**
+
+```bash
+# 1. Read the env block of the CI deploy job and export the same values
+export NUXT_APP_ENV=production
+export NUXT_PUBLIC_SITE_URL=https://example.com
+export NUXT_PUBLIC_API_BASE=https://example.com/api
+
+# 2. Build, with the production env already in place
+pnpm build
+
+# 3. Prove no dev host leaked into the client bundle — must print nothing
+grep -rl 'localhost' .output/public/_nuxt/ && echo 'LEAK: dev host in client bundle' && exit 1
+
+# 4. Only then deploy
+wrangler deploy
+```
+
+**The `.output` grep is the real gate.** Checking the build exit code proves the build compiled; it says nothing about what values were compiled in. Grep for every dev-only host you have:
+
+```bash
+for HOST in localhost 127.0.0.1 '0.0.0.0' 'http://'; do
+  grep -rl "$HOST" .output/public/_nuxt/ && echo "LEAK: $HOST"
+done
+```
+
+The `http://` check is there because a production origin that lost its scheme story (`example.com` vs `https://example.com`) still produces a wrong absolute URL at runtime.
+
+**Which values are build-time and which are runtime:**
+
+| Mechanism                                          | When it is fixed                       |
+| -------------------------------------------------- | -------------------------------------- |
+| `runtimeConfig.public.*` defaults in `nuxt.config` | build time — inlined into client JS    |
+| `NUXT_PUBLIC_*` present at build                   | build time — same mechanism            |
+| `NUXT_*` (private) at runtime on Workers           | runtime — read from the binding / vars |
+| `import.meta.env.*`                                | build time — replaced statically       |
+
+So: anything public that the bundle embeds must be correct **when you build**, not when you deploy. Private config can be supplied per environment, public config cannot.
+
+**Where to fix it permanently:** make the deploy path single-entry. A `scripts/deploy.sh` that exports the production env, builds, greps, and only then calls `wrangler deploy` removes the possibility of a hand-assembled build. If CI is the only deployer, the local path should refuse to run without `NUXT_APP_ENV=production`.
+
+Reference: [Nuxt runtime config (build-time inlining)](https://nuxt.com/docs/guide/going-further/runtime-config) · [Nuxt environment variables](https://nuxt.com/docs/guide/going-further/environment-variables) · [Wrangler deploy](https://developers.cloudflare.com/workers/wrangler/commands/#deploy)
 
 ---
 
@@ -2316,6 +2920,120 @@ export default defineEventHandler(async (event) => {
 | Schema reusability   | ❌  | ✅        |
 
 Reference: [h3 Request Utils](https://h3.dev/utils/request)
+
+---
+
+### Read Color Mode From @nuxtjs/color-mode Only
+
+**Impact:** HIGH - Prevents the light→dark→light theme flash that appears one to two seconds after hydration
+
+## Read Color Mode From @nuxtjs/color-mode Only
+
+Nuxt apps that use `@nuxtjs/color-mode` have exactly one source of truth for the theme: that module's cookie-backed `useColorMode()`.
+
+VueUse ships a **different** `useDark()` / `useColorMode()` pair that keeps its own state in `localStorage` (`vueuse-color-scheme`) and resolves `system` through a `usePreferredDark()` media query. During hydration that media query can resolve `false` while the server already rendered `class="dark"`. The result is a visible flip:
+
+```
+server HTML:  <html class="dark">   ← correct, from the cookie
+hydration:    <html class="">       ← VueUse's second state says light
+settled:      <html class="dark">   ← module's state wins again
+```
+
+Users see a flash of the wrong theme roughly one to two seconds after first paint, usually only on a cold load, and never in `nuxt dev` with a warm cache. Running both libraries also means two `localStorage` keys drifting apart, so a preference change in one is invisible to the other.
+
+**Incorrect (two sources of truth):**
+
+```vue
+<script setup lang="ts">
+  // ❌ VueUse keeps a SECOND theme state and resolves `system` at hydration
+  import { useDark } from '@vueuse/core';
+
+  const isDark = useDark();
+</script>
+
+<template>
+  <button @click="isDark = !isDark">Toggle</button>
+</template>
+```
+
+```vue
+<script setup lang="ts">
+  // ❌ Also wrong — `useColorMode` here is VueUse's, not the module's
+  import { useColorMode } from '@vueuse/core';
+
+  const mode = useColorMode();
+</script>
+```
+
+**Correct (read and write the module's state):**
+
+```vue
+<script setup lang="ts">
+  // ✅ auto-imported from @nuxtjs/color-mode — cookie-backed, SSR-aware
+  const colorMode = useColorMode();
+
+  const isDark = computed(() => colorMode.value === 'dark');
+
+  function toggle() {
+    colorMode.preference = isDark.value ? 'light' : 'dark';
+  }
+</script>
+
+<template>
+  <button @click="toggle">{{ isDark ? 'Light' : 'Dark' }}</button>
+</template>
+```
+
+```ts
+// composables/use-is-dark.ts — one derived flag, used everywhere
+export function useIsDark() {
+  const colorMode = useColorMode();
+  return computed(() => colorMode.value === 'dark');
+}
+```
+
+Set `colorMode.preference` (not `colorMode.value`) to change the theme. `preference` is what persists in the cookie and survives the next SSR render; `value` is the resolved result for the current request.
+
+**Guard it with a test so it cannot regress:**
+
+```ts
+// tests/unit/color-mode-source.test.ts
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+function walk(dir: string): string[] {
+  return readdirSync(dir).flatMap((entry) => {
+    const path = join(dir, entry);
+    if (statSync(path).isDirectory()) return walk(path);
+    return /\.(vue|ts|js)$/.test(path) ? [path] : [];
+  });
+}
+
+const VUEUSE_COLOR_MODE =
+  /import\s*\{[^}]*\b(useColorMode|useDark)\b[^}]*\}\s*from\s*['"]@vueuse\/core['"]/;
+
+describe('color mode has one source', () => {
+  it('never uses VueUse color-mode utilities', () => {
+    const offenders = walk('app').flatMap((file) => {
+      const source = readFileSync(file, 'utf8');
+      const hits: string[] = [];
+      if (/\buseDark\s*\(/.test(source)) hits.push('useDark()');
+      if (VUEUSE_COLOR_MODE.test(source))
+        hits.push('useColorMode from @vueuse/core');
+      return hits.map((hit) => `${file}: ${hit}`);
+    });
+
+    expect(offenders).toEqual([]);
+  });
+});
+```
+
+A `useDark` import elsewhere in the app (other than for theme) is still worth a second look, but the load-bearing part is the guard above: it fails the moment someone reintroduces the second state.
+
+**The flash can also come from the server side.** If the module's SSR class injection is missing, the first paint is unstyled-theme and hydration fixes it late. Make sure the color-mode inline script is rendered (the module does this) and that HTML routes are not cached by a cookie-blind layer — a CDN caching one HTML response for every visitor will serve dark HTML to a light-mode user, and the correction is delayed by JS. Never cache HTML that depends on a theme cookie.
+
+Reference: [@nuxtjs/color-mode](https://color-mode.nuxtjs.org/) · [VueUse `useDark`](https://vueuse.org/core/useDark/) · [VueUse `useColorMode`](https://vueuse.org/core/useColorMode/)
 
 ---
 
