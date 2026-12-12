@@ -23,4 +23,9 @@ The section ID (in parentheses) is the filename prefix used to group rules.
 ## 4. Cloudflare & Nitro Config (cf)
 
 **Impact:** HIGH  
-**Description:** Nuxt apps deployed to Cloudflare Pages/Workers need specific Nitro configuration for WASM support, Node.js API compatibility, and SSR safety. Client-only libraries must be externalized to prevent server bundle contamination.
+**Description:** Nuxt apps deployed to Cloudflare Pages/Workers need specific Nitro configuration for WASM support, Node.js API compatibility, and SSR safety. Client-only libraries must be externalized to prevent server bundle contamination. Content collections need prerendering so a runtime database import never sits in the request path.
+
+## 5. Indexing & Discovery (index)
+
+**Impact:** HIGH  
+**Description:** Generation, advertisement and submission are three separate steps. A sitemap nobody submits is a file; a `robots.txt` `Disallow` does not remove a URL that is already indexed. These rules cover getting URLs into a crawl queue, keeping machine hosts (API, MCP, console, previews) out of the index with a response header, and reading the two "not indexed" statuses in Search Console as the different problems they are.

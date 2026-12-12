@@ -5,7 +5,7 @@
 
 # Nuxt SEO Best Practices
 
-Comprehensive SEO optimization guide for Nuxt 4 applications deployed to Cloudflare Pages/Workers. Contains 11 rules across 4 categories, prioritized by impact to guide automated refactoring and code generation.
+Comprehensive SEO optimization guide for Nuxt 4 applications deployed to Cloudflare Pages/Workers. Contains 16 rules across 5 categories, prioritized by impact to guide automated refactoring and code generation.
 
 > **Nuxt 4.5 note:** head management now runs on `unhead` v3 — `useHead` typing is stricter (type errors after upgrading are usually genuine tightening, not regressions) and promise input is no longer supported. All `useHead`/`useSeoMeta` examples in this skill use plain synchronous values and are v3-compatible.
 
@@ -20,6 +20,8 @@ Reference these guidelines when:
 - Handling SSR-incompatible client-only libraries
 - Setting up social sharing meta (Open Graph, Twitter Cards)
 - Working with Satori for image generation (NEVER use React)
+- Prerendering `@nuxt/content` pages on Cloudflare (D1 runtime dumps, soft 404s)
+- Keeping API/MCP/console hosts out of the index, or submitting a sitemap
 
 ## Rule Categories by Priority
 
@@ -29,6 +31,7 @@ Reference these guidelines when:
 | 2        | Page SEO & Meta           | HIGH     | `meta-`   |
 | 3        | Structured Data           | MEDIUM   | `schema-` |
 | 4        | Cloudflare & Nitro Config | HIGH     | `cf-`     |
+| 5        | Indexing & Discovery      | HIGH     | `index-`  |
 
 ## Quick Reference
 
@@ -43,7 +46,8 @@ Reference these guidelines when:
 
 - `meta-use-page-seo` - Reusable composable for consistent page-level SEO
 - `meta-social-tags` - Proper Open Graph and Twitter Card meta tags
-- `meta-canonical-url` - Canonical URLs and og:url for every page
+- `meta-canonical-url` - Canonical URLs and og:url for every page; the canonical must resolve to a 200, never to a redirect
+- `meta-length-budgets` - Encode title/description length limits and enforce them in tests; dynamic titles and late-added suffixes blow the budget without showing up in review
 
 ### 3. Structured Data (MEDIUM)
 
@@ -55,6 +59,12 @@ Reference these guidelines when:
 - `cf-nitro-config` - Nitro config for CF Pages (nodeCompat, process.stdout, WASM)
 - `cf-ssr-externals` - SSR external config for client-only libraries
 - `cf-wasm-import` - WASM module configuration for Cloudflare Workers
+- `cf-d1-content-prerender` - Prerender every `@nuxt/content` page (and `/404.html`) when the database is D1; a runtime dump import can stop partway and leave pages 404
+
+### 5. Indexing & Discovery (HIGH)
+
+- `index-noindex-machine-hosts` - `X-Robots-Tag: noindex` on API/MCP/console hosts; `robots.txt` Disallow is not a removal tool
+- `index-sitemap-submission` - Advertise the sitemap in robots.txt, submit it in GSC **and** Bing, push with IndexNow; `Discovered` vs `Crawled – not indexed` need opposite fixes
 
 ## How to Use
 
@@ -130,6 +140,113 @@ export default defineNuxtConfig({
 - WASM module loading behavior
 - Node.js API compatibility layer
 - Response header defaults
+
+---
+
+### Prerender Content Pages When @nuxt/content Runs on D1
+
+**Impact:** CRITICAL - A runtime D1 dump import can stop partway and leave most pages 404, and Pages serves a 200 soft-404 unless a 404.html is prerendered
+
+## Prerender Content Pages When @nuxt/content Runs on D1
+
+`@nuxt/content` v3 does not read markdown at request time. It parses every collection at build time into a SQLite **dump**, then **restores that dump into the target database on the first query** — the docs call it "restoring dump on cold start".
+
+On a Cloudflare Pages/Workers deployment with `database.type: 'd1'`, "cold start" is a request-time operation inside the Pages Function, subject to the platform's CPU and time limits and to D1's import path. When that restore stops partway, the module's integrity check considers the database initialised and serves whatever made it in.
+
+The symptom is not an error page. It is a site where some content pages render and the rest 404:
+
+```
+/blog/first-post     200
+/blog/second-post    200
+...
+/blog/twelfth-post   404   ← dump import stopped here, no error in the logs
+```
+
+Seen in production at **11 of 33 pages present**. Every local build was green: the restore completes locally because nothing interrupts it.
+
+**Incorrect (content resolved at request time on Pages):**
+
+```ts
+// nuxt.config.ts
+export default defineNuxtConfig({
+  content: {
+    database: { type: 'd1', binding: 'DB' }, // runtime dump restore
+  },
+  // no prerender config — every content URL is a Function invocation
+});
+```
+
+**Correct (remove content from the request path, and give Pages a real 404):**
+
+```ts
+// nuxt.config.ts
+export default defineNuxtConfig({
+  content: {
+    database: { type: 'd1', binding: 'DB' },
+  },
+  nitro: {
+    prerender: {
+      // Pages matches /about from /about.html and redirects the .html form,
+      // so flat files are safe and avoid the trailing-slash canonical problem
+      autoSubfolderIndex: false,
+      crawlLinks: true,
+      failOnError: true,
+      routes: [
+        '/',
+        // ✅ Pages falls back to the root index.html (HTTP 200) for unmatched
+        // paths unless a 404.html exists — prerender one or every bad URL
+        // is a soft 404 that Google reports as "Soft 404"
+        '/404.html',
+      ],
+    },
+  },
+});
+```
+
+Prerendering also makes the D1 binding unnecessary at request time for those routes: the HTML is generated during the build, so a partial runtime import can no longer take pages down.
+
+**Do not rely on `crawlLinks` alone.** It follows `<a href>` from `/`, so a page reachable only from the sitemap or from an external link is never prerendered. Derive the list from the collection (or from your sitemap route) in a build hook, and add it to `prerender.routes`:
+
+```ts
+// modules/prerender-content.ts
+import { defineNuxtModule } from '@nuxt/kit';
+
+export default defineNuxtModule({
+  setup(_options, nuxt) {
+    nuxt.hook('nitro:config', (config) => {
+      config.prerender ??= {};
+      config.prerender.routes ??= [];
+    });
+  },
+});
+```
+
+Whatever builds the list, assert the count after the build — silently missing routes are the exact failure this rule prevents:
+
+```bash
+# number of prerendered content pages must equal the number of source documents
+ls .output/public/blog/*.html | wc -l
+```
+
+**Verify on the deployed origin, not locally:**
+
+```bash
+# 1. every advertised URL returns 200 with a real body
+curl -s https://example.com/sitemap.xml \
+  | grep -oE '<loc>[^<]+' | sed 's/<loc>//' \
+  | while read -r URL; do
+      printf '%-50s %s\n' "$URL" "$(curl -s -o /dev/null -w '%{http_code}' "$URL")"
+    done
+
+# 2. an unknown path returns 404, not a 200 shell
+curl -s -o /dev/null -w '%{http_code}\n' https://example.com/blog/does-not-exist
+# 404 = correct; 200 = soft 404, your /404.html was not prerendered
+
+# 3. the body is not an empty app shell
+curl -s https://example.com/blog/first-post | grep -c '<h1'
+```
+
+Reference: [@nuxt/content — Database (dump generation and cold-start restore)](https://content.nuxt.com/docs/advanced/database) · [Cloudflare Pages — Not Found behaviour and SPA fallback](https://developers.cloudflare.com/pages/configuration/serving-pages/#not-found-behavior) · [Nitro prerender options](https://nitro.build/config#prerender)
 
 ---
 
@@ -391,6 +508,200 @@ Reference: [Nitro WASM Config](https://nitro.build/config#wasm) | [Cloudflare Wo
 
 ---
 
+### Keep API and Machine Hosts Out of the Index With a Header
+
+**Impact:** HIGH - robots.txt Disallow hides nothing that Google already knows; a noindex header on the response is the only reliable removal signal
+
+## Keep API and Machine Hosts Out of the Index With a Header
+
+A Nuxt deployment usually serves more than the marketing site: API routes, an MCP endpoint, a console, sometimes a whole second hostname for machine traffic. None of it belongs in search results.
+
+`robots.txt` **is not a removal mechanism**. A `Disallow` line stops a compliant crawler from _fetching_ the URL. It does not remove a URL that is already indexed, and it does not stop other pages from linking to it — Google can still list a URL it learned about elsewhere, with no description, forever.
+
+The reliable signal is on the response itself: `X-Robots-Tag`.
+
+**Incorrect (robots.txt only, and only on the marketing host):**
+
+```txt
+# public/robots.txt
+User-agent: *
+Disallow: /api/
+Disallow: /mcp/
+```
+
+```txt
+# ❌ api.example.com has its own robots.txt that nobody wrote; the routes
+# return 200 JSON and Google indexes the ones it has links to.
+```
+
+**Correct (noindex every machine response, and redirect retired hosts):**
+
+```ts
+// nuxt.config.ts — same-origin machine routes
+export default defineNuxtConfig({
+  routeRules: {
+    '/api/**': { headers: { 'X-Robots-Tag': 'noindex, nofollow' } },
+    '/mcp/**': { headers: { 'X-Robots-Tag': 'noindex, nofollow' } },
+    '/.well-known/**': { headers: { 'X-Robots-Tag': 'noindex, nofollow' } },
+  },
+});
+```
+
+```ts
+// server/middleware/machine-hosts.ts — separate hostnames need a host check
+import {
+  defineEventHandler,
+  getRequestURL,
+  sendRedirect,
+  setHeader,
+} from 'nuxt/server';
+
+const MACHINE_HOSTS = new Set([
+  'api.example.com',
+  'mcp.example.com',
+  'console.example.com',
+]);
+const RETIRED_HOSTS = new Map([['old.example.com', 'https://example.com']]);
+
+export default defineEventHandler((event) => {
+  const url = getRequestURL(event);
+
+  const retired = RETIRED_HOSTS.get(url.hostname);
+  if (retired) {
+    // ✅ 301, not a soft "we moved" page: the old URLs consolidate to the new host
+    return sendRedirect(event, `${retired}${url.pathname}${url.search}`, 301);
+  }
+
+  if (MACHINE_HOSTS.has(url.hostname)) {
+    setHeader(event, 'X-Robots-Tag', 'noindex, nofollow');
+  }
+});
+```
+
+`nofollow` matters for console and API hosts: a JSON response containing user-supplied URLs would otherwise pass link equity to arbitrary sites.
+
+**Rules of thumb:**
+
+| Surface                       | Signal                                                                  |
+| ----------------------------- | ----------------------------------------------------------------------- |
+| `/api/**`, `/mcp/**`          | `X-Robots-Tag: noindex` on every response                               |
+| Separate `api.` / `mcp.` host | `X-Robots-Tag: noindex` set by hostname, plus `robots.txt: Disallow: /` |
+| Staging / preview deployments | `X-Robots-Tag: noindex` — preview URLs are public and get discovered    |
+| Retired hostname              | 301 to the equivalent path on the new host                              |
+| A page you want removed       | `noindex` header (or meta tag); request removal in Search Console       |
+
+**Verify on production — the header, not the file:**
+
+```bash
+# every machine route must answer with the header
+for P in /api/health /mcp /.well-known/api-catalog; do
+  printf '%-26s %s\n' "$P" \
+    "$(curl -sI "https://example.com$P" | tr -d '\r' | grep -i '^x-robots-tag:' || echo 'MISSING')"
+done
+
+# a retired host must redirect, not serve 200
+curl -sI https://old.example.com/pricing | head -n 1
+# HTTP/2 301  ✅
+```
+
+Remember that a `noindex` takes effect on the **next** crawl. Removing a page from an index is Google's operation and is measured in days to weeks; the header is what makes it possible at all.
+
+Reference: [Google — robots.txt is not a removal tool](https://developers.google.com/search/docs/crawling-indexing/robots/intro) · [Google — `X-Robots-Tag` and `noindex`](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag) · [Nitro route rules](https://nitro.build/guide/routing#route-rules)
+
+---
+
+### Submit the Sitemap to Google and Bing, Then Read the Status Correctly
+
+**Impact:** HIGH - Bing does not reliably discover a sitemap on its own, and the two GSC "not indexed" statuses need opposite fixes
+
+## Submit the Sitemap to Google and Bing, Then Read the Status Correctly
+
+A sitemap that is generated but never submitted is a file. Generation, advertisement and submission are three separate steps, and only the last one puts URLs in a queue.
+
+1. **Generate** `/sitemap.xml` (or a sitemap index).
+2. **Advertise** it with a `Sitemap:` line in `robots.txt`.
+3. **Submit** it — in Google Search Console **and** Bing Webmaster Tools.
+
+Step 3 is the one that gets skipped for Bing. Bing does read `robots.txt` sitemap lines, but discovery is inconsistent and slow; Webmaster Tools submission is immediate and gives you the per-URL status that nothing else exposes. Add IndexNow on top if you publish often.
+
+**Incorrect (sitemap exists, nothing submits it):**
+
+```ts
+// server/routes/sitemap.xml.ts — valid XML, never announced
+export default defineEventHandler((event) => {
+  setHeader(event, 'Content-Type', 'application/xml');
+  return buildSitemap();
+});
+```
+
+**Correct (advertise, submit, and push):**
+
+```ts
+// server/routes/robots.txt.ts
+export default defineEventHandler(() => {
+  const sitemap = 'https://example.com/sitemap.xml';
+  return [
+    'User-agent: *',
+    'Allow: /',
+    '',
+    `Sitemap: ${sitemap}`, // ✅ advertised
+  ].join('\n');
+});
+```
+
+```bash
+# ✅ 1. Submit in Google Search Console → Sitemaps (paste the full URL)
+# ✅ 2. Submit in Bing Webmaster Tools → Sitemaps (separate action, separate queue)
+
+# ✅ 3. IndexNow — instant push for a new or changed URL
+curl -s -X POST https://api.indexnow.org/indexnow \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "host": "example.com",
+    "key": "'"$INDEXNOW_KEY"'",
+    "keyLocation": "https://example.com/'"$INDEXNOW_KEY"'.txt",
+    "urlList": ["https://example.com/blog/new-post"]
+  }'
+```
+
+IndexNow needs the key file served at `https://example.com/<key>.txt` containing the key. Bing, Yandex and several others consume it; Google does not (Google uses the sitemap and its own crawling).
+
+`@nuxtjs/sitemap` can do steps 1 and 2 for you (`site.url` + the module's robots integration); submission is still a manual action per search engine.
+
+### The two "not indexed" statuses have opposite fixes
+
+Search Console shows both, and treating them as one problem wastes weeks:
+
+| Status                               | What happened                                  | Fix                                                                  |
+| ------------------------------------ | ---------------------------------------------- | -------------------------------------------------------------------- |
+| `Discovered – currently not indexed` | Google knows the URL, has **never crawled** it | Crawl-priority problem: add internal links. The URL is an orphan.    |
+| `Crawled – currently not indexed`    | Google crawled it and **chose not to index**   | Quality/authority decision: improve the page or the site's standing. |
+
+- **`Discovered`** is the one you can fix today. A URL that appears only in the sitemap and nowhere in your site's link graph is deprioritised indefinitely. Link it from a real page (a footer or hub page, not a link farm) and the crawl follows.
+- **`Crawled – currently not indexed`** is not a bug and Request Indexing does not force it. On a young domain with template-similar pages this is a normal, self-resolving decision. Re-submitting the same URL only re-queues an evaluation that reaches the same conclusion; spend the effort on the page's substance or on off-site authority instead.
+
+Do not confuse either with a **`Soft 404`** — that is a page returning 200 with no content, usually a broken prerender (see `cf-d1-content-prerender`).
+
+### Verify what the crawler actually receives
+
+```bash
+# 1. robots.txt advertises the sitemap
+curl -s https://example.com/robots.txt | grep -i '^sitemap:'
+
+# 2. the sitemap parses and its URL count matches your route count
+curl -s https://example.com/sitemap.xml | xmllint --noout - && \
+  curl -s https://example.com/sitemap.xml | grep -c '<loc>'
+
+# 3. a sampled URL is 200 and canonical, not a redirect chain
+curl -s -o /dev/null -w '%{http_code} %{num_redirects}\n' https://example.com/blog/first-post
+```
+
+A sitemap listing URLs that 404, redirect, or carry `noindex` teaches the search engine to trust the file less. Keep the generated list and the live routes in sync — assert it in a test that compares the sitemap entries against the built route list.
+
+Reference: [Google — Build and submit a sitemap](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap) · [Bing Webmaster Guidelines — sitemaps](https://www.bing.com/webmasters/help/sitemaps-3b5cf6ed) · [IndexNow](https://www.indexnow.org/documentation) · [Google — Page indexing report](https://support.google.com/webmasters/answer/7440203)
+
+---
+
 ### Set Canonical URLs and og:url on Every Page
 
 **Impact:** HIGH - Prevents duplicate content penalties and ensures correct social sharing URLs
@@ -471,7 +782,223 @@ export default defineNuxtConfig({
 - `og:url` should match the canonical URL exactly
 - The canonical must be present in the **server-rendered HTML** — Nuxt SSR via `useHead`/`usePageSeo` does this by default. Never inject it client-only: Google's guidance is that JavaScript shouldn't change the canonical, and a client-only tag may never be seen by the crawler.
 
-Reference: [Google Canonical URLs](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls)
+### The canonical must resolve to a 200, not to a redirect
+
+The canonical declares the URL you want indexed. If that URL itself redirects, you have told Google two contradictory things and Search Console reports one of:
+
+| GSC status                                  | What it means                                                                |
+| ------------------------------------------- | ---------------------------------------------------------------------------- |
+| `Page with redirect`                        | The canonical target is a redirect — Google indexes neither URL cleanly      |
+| `Alternate page with proper canonical tag`  | Expected for the non-canonical copy; a problem only when it is the canonical |
+| `Duplicate without user-selected canonical` | Both `/x` and `/x/` return 200 and neither declares the other as canonical   |
+
+Pick **one** trailing-slash form for the whole site, serve it with 200, and permanently redirect the other. `/x` and `/x/` both answering 200 without a canonical is the exact shape that produces `Duplicate without user-selected canonical`.
+
+**Incorrect (both forms answer 200, canonical points at a redirect):**
+
+```ts
+// ❌ `/pricing/` and `/pricing` both render, and the canonical says `/pricing/`
+useHead({ link: [{ rel: 'canonical', href: `${baseUrl}/pricing/` }] });
+```
+
+**Correct (normalise with a permanent redirect, then canonicalise the survivor):**
+
+```ts
+// server/middleware/trailing-slash.ts
+import { defineEventHandler, getRequestURL, sendRedirect } from 'nuxt/server';
+
+export default defineEventHandler((event) => {
+  const url = getRequestURL(event);
+  if (url.pathname.length > 1 && url.pathname.endsWith('/')) {
+    // 308 keeps the method and is permanent; pick 301 if you only serve GET
+    return sendRedirect(
+      event,
+      url.pathname.replace(/\/+$/, '') + url.search,
+      308,
+    );
+  }
+});
+```
+
+```vue
+<script setup lang="ts">
+  // ✅ no trailing slash — this is the form that returns 200
+  usePageSeo({
+    title: 'Pricing',
+    description: 'Plans and limits.',
+    path: '/pricing',
+  });
+</script>
+```
+
+**Assert it — per page, against the deployed origin:**
+
+```bash
+for P in / /pricing /blog/example-post; do
+  URL=$(curl -s "https://example.com$P" \
+    | grep -oE '<link rel="canonical" href="[^"]+"' \
+    | sed 's/.*href="//; s/"//')
+  printf '%-40s %s\n' "$URL" "$(curl -s -o /dev/null -w '%{http_code} %{num_redirects}' "$URL")"
+ done
+# 200 0 = correct. `30x 1` = the canonical points at a redirect. `000` = it 404s.
+```
+
+```ts
+// tests/e2e/canonical-is-final.test.ts
+import { describe, expect, it } from 'vitest';
+
+const PAGES = ['/', '/pricing', '/blog/example-post'];
+
+describe('canonical URLs', () => {
+  it.each(PAGES)('%s declares a canonical that returns 200', async (path) => {
+    const html = await $fetch<string>(path);
+    const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1];
+
+    expect(canonical, `no canonical on ${path}`).toBeTruthy();
+
+    const response = await fetch(canonical!, { redirect: 'manual' });
+    expect(response.status, `${canonical} is not a final 200`).toBe(200);
+  });
+});
+```
+
+Run this against the built server (or the deployed origin), not against a dev server that resolves both forms.
+
+Reference: [Google Canonical URLs](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls) · [Google — Page indexing report statuses](https://support.google.com/webmasters/answer/7440203)
+
+---
+
+### Enforce Title and Description Length Budgets in Code, Not by Eye
+
+**Impact:** MEDIUM - Over-length titles and descriptions truncate mid-sentence in SERPs and score against snippet-eligibility in AEO audits; a production sweep found 5 descriptions over 160 chars and 2 titles over 70 that had passed every review
+
+## Enforce Title and Description Length Budgets in Code, Not by Eye
+
+Every `<title>` and `<meta name="description">` has a rendering budget. Exceed it and
+the search engine truncates mid-sentence — your call to action, your differentiator, or
+your brand name silently disappears from the result. AEO audit engines also read these
+lengths directly into a snippet-eligibility factor.
+
+The reason this needs to be automated rather than reviewed is that it drifts in two
+ways nobody catches by reading a diff:
+
+1. **Dynamic titles.** `${post.title} — ${siteName}` is fine for most posts and blows
+   the budget for the long ones. The template looks correct; only certain data breaks it.
+2. **Suffixes added later.** Someone appends a brand suffix in `titleTemplate` months
+   after the pages were written, and every borderline title crosses the line at once.
+
+**Incorrect (budget exists only in a reviewer's head):**
+
+```vue
+<script setup lang="ts">
+  // ❌ Renders 79 chars for this particular post — truncates in Google
+  usePageSeo({
+    title: `${post.title} — Example blog`,
+    // ❌ 208 chars. Every debugger reports "Found", the SERP shows ~160.
+    description: post.excerpt,
+  });
+</script>
+```
+
+**Correct (budget encoded, enforced in tests):**
+
+```ts
+// shared/constants/seo.ts
+export const SEO_LIMITS = {
+  /** Google truncates around 580px; ~60 chars is safe, 70 is the hard ceiling. */
+  title: { ideal: 60, max: 70 },
+  /** ~160 chars desktop; mobile clips earlier. */
+  description: { ideal: 150, max: 160 },
+} as const;
+```
+
+```ts
+// app/composables/use-page-seo.ts
+import { SEO_LIMITS } from '#shared/constants/seo';
+
+export function usePageSeo(options: PageSeoOptions) {
+  if (import.meta.dev) {
+    if (options.title.length > SEO_LIMITS.title.max) {
+      console.warn(
+        `[seo] title ${options.title.length}/${SEO_LIMITS.title.max}: "${options.title}"`,
+      );
+    }
+    if (options.description.length > SEO_LIMITS.description.max) {
+      console.warn(
+        `[seo] description ${options.description.length}/${SEO_LIMITS.description.max}`,
+      );
+    }
+  }
+
+  useSeoMeta({ title: options.title, description: options.description });
+}
+```
+
+A dev-only warning catches it while you work. A test catches it before it ships:
+
+```ts
+// tests/unit/seo-length-budgets.test.ts
+import { describe, expect, it } from 'vitest';
+import { SEO_LIMITS } from '#shared/constants/seo';
+import { STATIC_PAGE_SEO } from '~/constants/page-seo';
+
+describe('SEO length budgets', () => {
+  it.each(Object.entries(STATIC_PAGE_SEO))('%s fits budget', (_route, seo) => {
+    expect(seo.title.length).toBeLessThanOrEqual(SEO_LIMITS.title.max);
+    expect(seo.description.length).toBeLessThanOrEqual(
+      SEO_LIMITS.description.max,
+    );
+  });
+});
+```
+
+For **dynamic** titles, assert the composed worst case rather than the template — take
+your longest real record and run it through the same formatter the page uses.
+
+### Budgets
+
+| Field              | Ideal | Hard max | What happens past it                                   |
+| ------------------ | ----: | -------: | ------------------------------------------------------ |
+| `<title>`          |    60 |       70 | Google rewrites or ellipsizes mid-word                 |
+| `meta description` |   150 |      160 | Clipped; a trailing CTA is lost                        |
+| `og:title`         |    60 |       60 | See `meta-social-tags` — cards clip earlier than SERPs |
+| `og:description`   |   110 |      155 | ~65 chars visible on some mobile cards                 |
+
+Social budgets are **tighter** than SERP budgets, which is exactly why `ogTitle` and
+`ogDescription` are separate fields — tune each per surface instead of reusing one
+string everywhere.
+
+### Verify against production, all pages at once
+
+```bash
+# Spot-checking one page will miss the long-data cases. Loop the sitemap.
+curl -s https://your-site.com/sitemap.xml \
+  | grep -oE '<loc>[^<]+' | sed 's/<loc>//' \
+  | while read -r URL; do
+      HTML=$(curl -s "$URL")
+      T=$(printf '%s' "$HTML" | grep -oE '<title[^>]*>[^<]+' | sed 's/<title[^>]*>//')
+      D=$(printf '%s' "$HTML" \
+          | grep -oE '<meta name="description" content="[^"]*' \
+          | sed 's/.*content="//')
+      [ "${#T}" -gt 70 ]  && echo "TITLE ${#T}  $URL"
+      [ "${#D}" -gt 160 ] && echo "DESC  ${#D}  $URL"
+    done
+```
+
+**Measured:** a production sweep across a 43-page Nuxt site found **5 descriptions over
+160 characters and 2 titles over 70** — including two blog titles at 79 and 75 chars
+caused by a `— {siteName}` suffix added long after the posts were written. All had
+passed code review. The loop above found every one in a single pass.
+
+### Shorter is a real trade-off, not just compliance
+
+Cutting to fit is not only about truncation. A title that spends 19 characters on a
+brand suffix has 19 fewer characters describing what the page answers — and the
+descriptive part is what both a human scanning results and a retrieval system matching
+intent actually use. Prefer `titleTemplate` for the suffix so you can drop it on pages
+where the descriptive part needs the room.
+
+Reference: sibling rules `meta-use-page-seo`, `meta-social-tags` · sibling skill `nuxt-geo-best-practices` rule `entity-title-schema-parity` (the `<title>` must also match your schema `name`) · [Google title link best practices](https://developers.google.com/search/docs/appearance/title-link) · [Google snippet control](https://developers.google.com/search/docs/appearance/snippet)
 
 ---
 
