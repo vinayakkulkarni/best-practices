@@ -106,47 +106,52 @@ You can also invoke skills directly:
 
 ### Nuxt Best Practices
 
-| Category                    | Impact      | Topics                                                      |
-| --------------------------- | ----------- | ----------------------------------------------------------- |
-| Data Fetching               | CRITICAL    | useFetch, unique keys, transform, `enabled` option (4.5)    |
-| Auto-Imports & Organization | CRITICAL    | barrel exports, component naming, type locations            |
-| Server & API Routes         | HIGH        | validated input (Zod), route meta, runtime config           |
-| Rendering Modes             | HIGH        | ClientOnly, route rules, SSR streaming (4.5)                |
-| State Management            | MEDIUM-HIGH | useState for SSR-safe state                                 |
-| Pages, Layouts & Navigation | MEDIUM      | useLayout, named views, NuxtLink custom-slot prefetch (4.5) |
-| Type Safety                 | MEDIUM      | no any, strict emits, import paths                          |
+| Category                    | Impact      | Topics                                                       |
+| --------------------------- | ----------- | ------------------------------------------------------------ |
+| Data Fetching               | CRITICAL    | useFetch, unique keys, transform, `enabled` option (4.5)     |
+| Auto-Imports & Organization | CRITICAL    | barrel exports, component naming, type locations             |
+| Server & API Routes         | HIGH        | validated input (Zod), route meta, runtime config            |
+| Rendering Modes             | HIGH        | ClientOnly, route rules, SSR streaming (4.5)                 |
+| State Management            | MEDIUM-HIGH | useState for SSR-safe state                                  |
+| Pages, Layouts & Navigation | MEDIUM      | useLayout, named views, NuxtLink custom-slot prefetch (4.5)  |
+| Type Safety                 | MEDIUM      | no any, strict emits, import paths                           |
+| Dependency Resolution       | CRITICAL    | one Vue copy, exact prerelease pins, declared imports        |
+| Analytics & Tracking        | HIGH        | one typed track() composable, bot filtering, ingestion proof |
 
 ### Nuxt SEO Best Practices
 
-| Category                  | Impact   | Topics                                             |
-| ------------------------- | -------- | -------------------------------------------------- |
-| OG Image Generation       | CRITICAL | @cf-wasm/og, Satori plain JS objects, no React     |
-| Page SEO & Meta           | HIGH     | usePageSeo composable, Open Graph, Twitter Cards   |
-| Structured Data           | MEDIUM   | JSON-LD, WebApplication schema, Rich Results       |
-| Cloudflare & Nitro Config | HIGH     | compatibilityDate, nodeCompat, SSR externals, WASM |
+| Category                  | Impact   | Topics                                                                                     |
+| ------------------------- | -------- | ------------------------------------------------------------------------------------------ |
+| OG Image Generation       | CRITICAL | @cf-wasm/og, Satori plain JS objects, no React                                             |
+| Page SEO & Meta           | HIGH     | usePageSeo composable, Open Graph, Twitter Cards                                           |
+| Structured Data           | MEDIUM   | JSON-LD, WebApplication schema, Rich Results                                               |
+| Cloudflare & Nitro Config | HIGH     | compatibilityDate, nodeCompat, SSR externals, WASM                                         |
+| Indexing & Discovery      | HIGH     | sitemap submission (GSC + Bing + IndexNow), noindex on machine hosts, D1 content prerender |
 
 ### Nuxt GEO Best Practices
 
 Get cited by ChatGPT, Perplexity, Claude, Google AI Overviews & AI Mode, Gemini. Built on the GEO arxiv paper (Aggarwal et al., KDD 2024) and 2,500+ tracked AI prompts from the Semrush AI Visibility Index.
 
-| Category               | Impact   | Topics                                                                                             |
-| ---------------------- | -------- | -------------------------------------------------------------------------------------------------- |
-| Content Extractability | CRITICAL | Statistics, citations, quotations (+40% lift), self-contained chunks, no keyword stuffing          |
-| AI Crawler & Discovery | CRITICAL | llms.txt, robots.txt for GPTBot/ClaudeBot/PerplexityBot/Google-Extended, SSR for crawlers, sitemap |
-| Entity Clarity         | HIGH     | Organization/Person/FAQPage/HowTo JSON-LD, sameAs cross-references, E-E-A-T                        |
-| Page-Level GEO         | HIGH     | usePageGeo composable, dateModified freshness signals                                              |
+| Category                   | Impact   | Topics                                                                                             |
+| -------------------------- | -------- | -------------------------------------------------------------------------------------------------- |
+| Content Extractability     | CRITICAL | Statistics, citations, quotations (+40% lift), self-contained chunks, no keyword stuffing          |
+| AI Crawler & Discovery     | CRITICAL | llms.txt, robots.txt for GPTBot/ClaudeBot/PerplexityBot/Google-Extended, SSR for crawlers, sitemap |
+| Entity Clarity             | HIGH     | Organization/Person/FAQPage/HowTo JSON-LD, sameAs cross-references, E-E-A-T                        |
+| Page-Level GEO             | HIGH     | usePageGeo composable, dateModified freshness signals                                              |
+| Measurement & Verification | CRITICAL | Repeated sweeps, Wilson intervals, retrieval-capable engines, weighted-yield prioritisation        |
 
 ### Nuxt Agent-Ready Best Practices
 
 Make your site operable by autonomous AI agents (not just cited by them) — measured by the [isitagentready.com](https://isitagentready.com) scanner. A different axis from GEO: GEO is about being _cited_, agent-readiness is about being _operated_. Shared primitives (robots.txt, llms.txt, sitemap) come from the GEO skill; this adds the agent-operation layer. Two load-bearing traps captured: the honesty rule (never publish discovery for services that don't exist) and the Nitro/Workers `event.$fetch` self-loopback bug.
 
-| Category        | Impact | Topics                                                                          |
-| --------------- | ------ | ------------------------------------------------------------------------------- |
-| Discoverability | HIGH   | RFC 8288 Link headers, RFC 9727 API catalog, agent-skills index (sha256 digest) |
-| Content         | HIGH   | Markdown content negotiation (Accept: text/markdown), in-process event.$fetch   |
-| MCP & Tools     | MEDIUM | WebMCP (navigator.modelContext), MCP Server Card (honesty-gated)                |
-| Agent Auth      | LOW    | OAuth/OIDC discovery, oauth-protected-resource, auth.md (honesty-gated)         |
-| DNS             | MEDIUM | DNS-AID records + DNSSEC requirement                                            |
+| Category        | Impact | Topics                                                                                  |
+| --------------- | ------ | --------------------------------------------------------------------------------------- |
+| Discoverability | HIGH   | RFC 8288 Link headers, RFC 9727 API catalog, agent-skills index (sha256 digest)         |
+| Content         | HIGH   | Markdown content negotiation (Accept: text/markdown), in-process event.$fetch           |
+| MCP & Tools     | MEDIUM | WebMCP (navigator.modelContext), MCP Server Card (honesty-gated)                        |
+| Agent Auth      | LOW    | OAuth/OIDC discovery, oauth-protected-resource, auth.md (honesty-gated)                 |
+| Security        | HIGH   | origin-restricted public key, error sanitization, private-name guard on discovery files |
+| DNS             | MEDIUM | DNS-AID records + DNSSEC requirement                                                    |
 
 ## Contributing
 

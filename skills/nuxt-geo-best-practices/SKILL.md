@@ -9,7 +9,7 @@ metadata:
 
 # Nuxt GEO Best Practices
 
-Comprehensive Generative Engine Optimization guide for Nuxt 4 applications. Designed to maximize your brand's citation rate inside AI-generated answers from ChatGPT, Google AI Overviews / AI Mode, Perplexity, Claude, and Gemini. Contains 16 rules across 5 categories, prioritized by evidence-backed impact.
+Comprehensive Generative Engine Optimization guide for Nuxt 4 applications. Designed to maximize your brand's citation rate inside AI-generated answers from ChatGPT, Google AI Overviews / AI Mode, Perplexity, Claude, and Gemini. Contains 21 rules across 5 categories, prioritized by evidence-backed impact.
 
 ## When to Apply
 
@@ -56,6 +56,7 @@ These rules synthesize:
    - **Keyword stuffing (classic SEO) FAILS on generative engines** — do not bring SEO keyword density habits into GEO
 2. **Industry GEO playbooks** (Search Engine Land, Semrush AI Visibility Index, Backlinko) — entity clarity, multi-platform presence, sentiment, and measurement frameworks observed across 2,500+ tracked prompts on Google AI Mode and ChatGPT.
 3. **Production AEO audit data (2026)** — a 41-page Nuxt site audited by an automated AEO scoring engine, plus multi-sweep visibility tracking across four answer engines. Source of the factor-weight table below, the three consistently-failing factors, and the statistical guardrails in `measure-aeo-visibility`. Key observation: the site had _complete_ GEO infrastructure (`llms.txt`, valid schema, sitemap, 90% Google index coverage) and was still cited in **0 of 10** category queries — infrastructure is necessary, not sufficient.
+4. **Remediation follow-up on the same site (2026)** — the aggregate score was taken from **63 to 80** over two days of fixes, which is where the falsifiable parts of this skill come from. Three findings materially changed the guidance: (a) that original **0 of 10 was substantially a measurement artifact** — the only configured engine was parametric and structurally incapable of citing any URL; adding one retrieval-capable engine returned **4 of 10** with no content change (`measure-provider-retrieval`); (b) the FAQ factor was failing despite perfect `FAQPage` JSON-LD because answers sat behind accordions and never reached the rendered DOM (`content-ssr-visible-dom`); (c) a CDN was silently prepending `Disallow: /` for AI crawlers above a correct repo allowlist (`ai-verify-deployed-robots`). Two of the three were invisible from the codebase and only reproducible against production.
 
 ## Rule Categories by Priority
 
@@ -92,7 +93,14 @@ Where the arxiv paper gives you _which levers move visibility_, an automated AEO
 
 **The three consistently-failing factors — E-E-A-T (8%), FAQ Content (8%), Definition Blocks (6%) — total 22% of the score and are among the cheapest to fix.** Sites routinely ship perfect `llms.txt`, valid schema, and 90% Google index coverage while scoring 0 on all three. Start there.
 
+Two caveats that decide _what order_ to work in — both cost a wasted sprint if you miss them:
+
+- **Rank by weighted yield, not by lowest score.** A factor is worth `weight × headroom`. Structured Data at 71 (12%) outranks Citations at 66 (8%) despite scoring higher. See `measure-prioritise-by-yield` for the ranking script.
+- **The aggregate is a MEAN over pages, so new pages barely move it.** On the 43-page audit, ten new pages scoring an excellent 88 were worth **+1.5** while a single site-wide fix was worth **+2.5**. If a factor scores _identically_ across structurally unrelated pages, the cause is in the shared layout — one change fixes every page at once.
+
 > **Classic SEO health does not imply AEO visibility.** The audited site ranked **#3.9 for its own brand name** with **90% index coverage**, and was cited in **zero of ten** category queries. Brand search and category discovery are separate problems — see `measure-aeo-visibility`.
+>
+> **And a technical-AEO score does not imply citations.** On the follow-up, technical AEO climbed **63 → 80** while the citation rate held at **0/10** the entire time. They are independent scores with independent levers; never let a rising markup score imply progress on being cited.
 
 ## Quick Reference
 
@@ -105,6 +113,7 @@ These are the evidence-backed +30-40% visibility levers from the GEO arxiv paper
 - `content-quotations` — Add quotations from authoritative figures
 - `content-self-contained-chunks` — Write paragraphs that retain meaning when extracted (RAG retrieval)
 - `content-definition-blocks` — "What is X" / "How to X" shapes; lowest-scoring factor in real audits (12/100)
+- `content-ssr-visible-dom` — Audit engines score the **rendered DOM**; content hidden behind accordions/`v-if` exists only inside your JSON-LD and scores as absent
 - `content-no-keyword-stuffing` — DO NOT bring SEO keyword stuffing into GEO; it actively hurts visibility
 
 ### 2. AI Crawler & Discovery (CRITICAL)
@@ -113,6 +122,7 @@ If AI crawlers can't access your content, none of the other rules matter.
 
 - `ai-llms-txt` — Generate `llms.txt` and `llms-full.txt` via Nitro server routes
 - `ai-robots-allowlist` — Explicitly allow GPTBot, ClaudeBot, PerplexityBot, Google-Extended, etc.
+- `ai-verify-deployed-robots` — Diff the **deployed** `robots.txt` against source; a CDN-managed block can prepend `Disallow: /` above your allowlist and first-match-wins
 - `ai-ssr-for-crawlers` — Ensure AI crawlers receive rendered HTML, not a JS shell
 - `ai-sitemap` — Generate AI-friendly XML sitemap with `lastmod` for fresh-content signals
 
@@ -123,6 +133,7 @@ Help AI systems disambiguate WHO you are, WHAT category you belong to, and WHAT 
 - `entity-organization-schema` — Site-wide Organization JSON-LD with `sameAs` cross-references
 - `entity-faq-howto-schema` — FAQPage and HowTo schemas for the question-shaped queries LLMs love
 - `entity-author-schema` — Person schema with credentials and `sameAs` for E-E-A-T
+- `entity-title-schema-parity` — `<title>`, `og:title` and schema `name` must match **exactly**; a decorative title suffix desynchronised 11 of 15 pages in one deploy
 
 ### 4. Page-Level GEO (HIGH)
 
@@ -134,6 +145,8 @@ Help AI systems disambiguate WHO you are, WHAT category you belong to, and WHAT 
 Everything above is unfalsifiable without this. Generative engines are stochastic — the same query can be cited on one sweep and not the next with zero content change.
 
 - `measure-aeo-visibility` — Repeated sampling, share-of-voice, Wilson intervals, the ≥5-sweeps/month floor, and mention-vs-citation
+- `measure-provider-retrieval` — **Check the instrument before believing a zero.** A parametric-only engine cannot cite any URL; verify at least one configured engine does live retrieval
+- `measure-prioritise-by-yield` — Rank fixes by `weight × headroom`, not by lowest score; an averaged site score moves more from one site-wide fix than from ten new pages
 
 ## How to Use
 

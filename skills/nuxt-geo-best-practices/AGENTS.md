@@ -5,7 +5,7 @@
 
 # Nuxt GEO Best Practices
 
-Comprehensive Generative Engine Optimization guide for Nuxt 4 applications. Designed to maximize your brand's citation rate inside AI-generated answers from ChatGPT, Google AI Overviews / AI Mode, Perplexity, Claude, and Gemini. Contains 16 rules across 5 categories, prioritized by evidence-backed impact.
+Comprehensive Generative Engine Optimization guide for Nuxt 4 applications. Designed to maximize your brand's citation rate inside AI-generated answers from ChatGPT, Google AI Overviews / AI Mode, Perplexity, Claude, and Gemini. Contains 21 rules across 5 categories, prioritized by evidence-backed impact.
 
 ## When to Apply
 
@@ -52,6 +52,7 @@ These rules synthesize:
    - **Keyword stuffing (classic SEO) FAILS on generative engines** — do not bring SEO keyword density habits into GEO
 2. **Industry GEO playbooks** (Search Engine Land, Semrush AI Visibility Index, Backlinko) — entity clarity, multi-platform presence, sentiment, and measurement frameworks observed across 2,500+ tracked prompts on Google AI Mode and ChatGPT.
 3. **Production AEO audit data (2026)** — a 41-page Nuxt site audited by an automated AEO scoring engine, plus multi-sweep visibility tracking across four answer engines. Source of the factor-weight table below, the three consistently-failing factors, and the statistical guardrails in `measure-aeo-visibility`. Key observation: the site had _complete_ GEO infrastructure (`llms.txt`, valid schema, sitemap, 90% Google index coverage) and was still cited in **0 of 10** category queries — infrastructure is necessary, not sufficient.
+4. **Remediation follow-up on the same site (2026)** — the aggregate score was taken from **63 to 80** over two days of fixes, which is where the falsifiable parts of this skill come from. Three findings materially changed the guidance: (a) that original **0 of 10 was substantially a measurement artifact** — the only configured engine was parametric and structurally incapable of citing any URL; adding one retrieval-capable engine returned **4 of 10** with no content change (`measure-provider-retrieval`); (b) the FAQ factor was failing despite perfect `FAQPage` JSON-LD because answers sat behind accordions and never reached the rendered DOM (`content-ssr-visible-dom`); (c) a CDN was silently prepending `Disallow: /` for AI crawlers above a correct repo allowlist (`ai-verify-deployed-robots`). Two of the three were invisible from the codebase and only reproducible against production.
 
 ## Rule Categories by Priority
 
@@ -88,7 +89,14 @@ Where the arxiv paper gives you _which levers move visibility_, an automated AEO
 
 **The three consistently-failing factors — E-E-A-T (8%), FAQ Content (8%), Definition Blocks (6%) — total 22% of the score and are among the cheapest to fix.** Sites routinely ship perfect `llms.txt`, valid schema, and 90% Google index coverage while scoring 0 on all three. Start there.
 
+Two caveats that decide _what order_ to work in — both cost a wasted sprint if you miss them:
+
+- **Rank by weighted yield, not by lowest score.** A factor is worth `weight × headroom`. Structured Data at 71 (12%) outranks Citations at 66 (8%) despite scoring higher. See `measure-prioritise-by-yield` for the ranking script.
+- **The aggregate is a MEAN over pages, so new pages barely move it.** On the 43-page audit, ten new pages scoring an excellent 88 were worth **+1.5** while a single site-wide fix was worth **+2.5**. If a factor scores _identically_ across structurally unrelated pages, the cause is in the shared layout — one change fixes every page at once.
+
 > **Classic SEO health does not imply AEO visibility.** The audited site ranked **#3.9 for its own brand name** with **90% index coverage**, and was cited in **zero of ten** category queries. Brand search and category discovery are separate problems — see `measure-aeo-visibility`.
+>
+> **And a technical-AEO score does not imply citations.** On the follow-up, technical AEO climbed **63 → 80** while the citation rate held at **0/10** the entire time. They are independent scores with independent levers; never let a rising markup score imply progress on being cited.
 
 ## Quick Reference
 
@@ -101,6 +109,7 @@ These are the evidence-backed +30-40% visibility levers from the GEO arxiv paper
 - `content-quotations` — Add quotations from authoritative figures
 - `content-self-contained-chunks` — Write paragraphs that retain meaning when extracted (RAG retrieval)
 - `content-definition-blocks` — "What is X" / "How to X" shapes; lowest-scoring factor in real audits (12/100)
+- `content-ssr-visible-dom` — Audit engines score the **rendered DOM**; content hidden behind accordions/`v-if` exists only inside your JSON-LD and scores as absent
 - `content-no-keyword-stuffing` — DO NOT bring SEO keyword stuffing into GEO; it actively hurts visibility
 
 ### 2. AI Crawler & Discovery (CRITICAL)
@@ -109,6 +118,7 @@ If AI crawlers can't access your content, none of the other rules matter.
 
 - `ai-llms-txt` — Generate `llms.txt` and `llms-full.txt` via Nitro server routes
 - `ai-robots-allowlist` — Explicitly allow GPTBot, ClaudeBot, PerplexityBot, Google-Extended, etc.
+- `ai-verify-deployed-robots` — Diff the **deployed** `robots.txt` against source; a CDN-managed block can prepend `Disallow: /` above your allowlist and first-match-wins
 - `ai-ssr-for-crawlers` — Ensure AI crawlers receive rendered HTML, not a JS shell
 - `ai-sitemap` — Generate AI-friendly XML sitemap with `lastmod` for fresh-content signals
 
@@ -119,6 +129,7 @@ Help AI systems disambiguate WHO you are, WHAT category you belong to, and WHAT 
 - `entity-organization-schema` — Site-wide Organization JSON-LD with `sameAs` cross-references
 - `entity-faq-howto-schema` — FAQPage and HowTo schemas for the question-shaped queries LLMs love
 - `entity-author-schema` — Person schema with credentials and `sameAs` for E-E-A-T
+- `entity-title-schema-parity` — `<title>`, `og:title` and schema `name` must match **exactly**; a decorative title suffix desynchronised 11 of 15 pages in one deploy
 
 ### 4. Page-Level GEO (HIGH)
 
@@ -130,6 +141,8 @@ Help AI systems disambiguate WHO you are, WHAT category you belong to, and WHAT 
 Everything above is unfalsifiable without this. Generative engines are stochastic — the same query can be cited on one sweep and not the next with zero content change.
 
 - `measure-aeo-visibility` — Repeated sampling, share-of-voice, Wilson intervals, the ≥5-sweeps/month floor, and mention-vs-citation
+- `measure-provider-retrieval` — **Check the instrument before believing a zero.** A parametric-only engine cannot cite any URL; verify at least one configured engine does live retrieval
+- `measure-prioritise-by-yield` — Rank fixes by `weight × headroom`, not by lowest score; an averaged site score moves more from one site-wide fix than from ten new pages
 
 ## How to Use
 
@@ -907,6 +920,127 @@ export default defineNuxtConfig({
 Note the default `botRegex` already targets indexing crawlers — only override it to ADD bots, and keep the defaults' spirit (see sibling skill `nuxt-best-practices` rule `rendering-ssr-streaming` for the full caveat list).
 
 Reference: [Nuxt 4 Rendering Modes](https://nuxt.com/docs/4.x/guide/concepts/rendering) · [Nitro Prerender](https://nitro.unjs.io/config#prerender) · [Nuxt `<ClientOnly>`](https://nuxt.com/docs/4.x/api/components/client-only) · [Nuxt SEO docs](https://nuxt.com/docs/4.x/getting-started/seo-meta) · sibling skill `nuxt-best-practices` (rendering modes section)
+
+---
+
+### Diff the Deployed robots.txt Against Your Source — Your CDN May Be Overriding It
+
+**Impact:** CRITICAL - A CDN-managed robots.txt block can prepend Disallow:/ for every AI crawler above your allowlist; first-match-wins makes your rules dead on arrival while the repo looks correct
+
+## Diff the Deployed robots.txt Against Your Source — Your CDN May Be Overriding It
+
+`ai-robots-allowlist` tells you what to put in `robots.txt`. This rule covers the
+failure mode where that file is perfect in your repo, passes every unit test, and is
+**not what the crawler receives**.
+
+CDN and edge platforms increasingly ship AI-bot controls that inject their own
+`robots.txt` content. Cloudflare's AI Crawl Control has a **Managed robots.txt**
+setting that _prepends_ a block to whatever your origin serves. Because the Robots
+Exclusion Protocol resolves on **first matching group**, an injected
+`User-agent: GPTBot / Disallow: /` above your `Allow: /` silently wins. Your rules are
+never evaluated.
+
+Nothing in your codebase reflects this. CI is green. The file in git is correct.
+
+**Incorrect (trusting the source file):**
+
+```ts
+// server/routes/robots.txt.ts — this is correct, and it is not enough
+export default defineEventHandler(() => {
+  return [
+    'User-agent: GPTBot',
+    'Allow: /',
+    '',
+    'User-agent: ClaudeBot',
+    'Allow: /',
+  ].join('\n');
+});
+```
+
+```bash
+# ❌ Verifying against localhost proves nothing about the edge
+curl -s http://localhost:3000/robots.txt | grep -A1 GPTBot
+```
+
+**Correct (diff production against source, and assert per-bot):**
+
+```bash
+# ✅ 1. What does the world actually receive?
+curl -s https://your-site.com/robots.txt > /tmp/deployed-robots.txt
+diff <(curl -s http://localhost:3000/robots.txt) /tmp/deployed-robots.txt
+# Any injected block appears here — usually ABOVE your own rules.
+
+# ✅ 2. Assert the EFFECTIVE directive per bot (first match wins!)
+for BOT in GPTBot ClaudeBot PerplexityBot Google-Extended CCBot; do
+  printf '%-18s ' "$BOT"
+  # Print the first Allow/Disallow following the FIRST group naming this bot
+  awk -v bot="$BOT" '
+    $0 ~ "^User-agent: *" bot "$" { hit=1; next }
+    hit && /^(Allow|Disallow):/   { print; exit }
+  ' /tmp/deployed-robots.txt
+done
+```
+
+Expected output when the allowlist is genuinely live:
+
+```
+GPTBot             Allow: /
+ClaudeBot          Allow: /
+PerplexityBot      Allow: /
+Google-Extended    Allow: /
+CCBot              Allow: /
+```
+
+If any line reads `Disallow: /`, something upstream of your origin is answering, and
+no amount of GEO work on the site will be seen.
+
+### Where to look when they disagree
+
+- **Cloudflare** — AI Crawl Control → **AI → Signals → "Managed robots.txt"**. Note
+  this is a _different_ control from the crawler toggles under Security; those can
+  already be off while Signals is still injecting. It is a dashboard toggle: the
+  zone-settings API returns `9109 Unauthorized` for it, `/ai-audit/robots` returns
+  `10000`, and the OpenAPI surface exposes **no write endpoint** — so this cannot be
+  fixed in Terraform or a deploy script.
+- **Vercel / Netlify** — a `robots.txt` in `public/` or a redirect/rewrite rule
+  shadowing your dynamic route.
+- **Reverse proxies** — nginx `location = /robots.txt` blocks serving a static file.
+- **Security modules** — some Nuxt/Nitro security middleware emit their own robots
+  directives.
+
+**Measured:** on a production Nuxt site, the repo allowlisted GPTBot, ClaudeBot,
+Google-Extended and CCBot correctly, while Cloudflare prepended `Disallow: /` for all
+four. The audit's AI-crawler-access factor sat at 58/100 and the cause was invisible
+from the codebase. Turning the managed setting off took that factor to **100** and the
+aggregate score from 78 to 80 — with no code change at all.
+
+### Make the diff a deploy gate
+
+This drifts silently — someone enables a dashboard feature months later and no PR
+records it. Assert it after every deploy:
+
+```bash
+# scripts/verify-robots.sh — exit non-zero if any AI bot is blocked at the edge
+set -euo pipefail
+ROBOTS=$(curl -fsS "https://your-site.com/robots.txt")
+FAIL=0
+for BOT in GPTBot ClaudeBot PerplexityBot Google-Extended; do
+  EFFECTIVE=$(printf '%s\n' "$ROBOTS" | awk -v bot="$BOT" '
+    $0 ~ "^User-agent: *" bot "$" { hit=1; next }
+    hit && /^(Allow|Disallow):/   { print; exit }')
+  if [ "$EFFECTIVE" = "Disallow: /" ]; then
+    echo "BLOCKED at edge: $BOT"; FAIL=1
+  fi
+done
+exit "$FAIL"
+```
+
+The general principle applies beyond robots: **for anything an external crawler
+consumes — `robots.txt`, `llms.txt`, sitemaps, `.well-known/*`, `Link` headers — the
+production response is the only source of truth.** Local tests verify your handler;
+they cannot verify your edge.
+
+Reference: sibling rules `ai-robots-allowlist`, `ai-llms-txt` · [Robots Exclusion Protocol RFC 9309 §2.2.1 (group matching)](https://www.rfc-editor.org/rfc/rfc9309.html#section-2.2.1) · [Cloudflare AI Crawl Control](https://developers.cloudflare.com/ai-crawl-control/)
 
 ---
 
@@ -1689,6 +1823,138 @@ Reference: [Search Engine Land — Generative Engine Optimization Guide](https:/
 
 ---
 
+### Ship Content to the Rendered DOM, Not Only to JSON-LD
+
+**Impact:** CRITICAL - Audit engines score the rendered DOM — content hidden behind accordions appears once (inside the schema) and scores as absent; fixing this moved a production FAQ factor from 39 to 74 in a single deploy
+
+## Ship Content to the Rendered DOM, Not Only to JSON-LD
+
+You can have flawless `FAQPage` JSON-LD, valid `HowTo` steps, and a perfect schema
+validator run — and still score **fail** on FAQ content, definition blocks, and
+extractability. The schema is not the content. **AEO audit engines score the rendered
+DOM**, and JSON-LD is a `<script>` tag, not rendered text.
+
+The trap is that the most common Vue accordion patterns remove the answer from the
+server-rendered HTML entirely. `v-if` unmounts the node. Headless-UI collapsibles
+(reka-ui, radix-vue, Headless UI) do not render panel content until opened. So the
+answer text ships **exactly once** in the HTML — inside your JSON-LD — and an
+extractor sees a page of questions with no answers.
+
+**Incorrect (schema is perfect, visible DOM is empty):**
+
+```vue
+<script setup lang="ts">
+  import { FAQS } from '~/constants/faqs';
+
+  const open = ref<string | null>(null);
+  const isOpen = (id: string) => open.value === id;
+
+  // Schema is correct — and it is the ONLY place the answers exist.
+  usePageGeo({ title: 'Pricing', faqs: FAQS });
+</script>
+
+<template>
+  <section>
+    <div v-for="faq in FAQS" :key="faq.id">
+      <!-- ❌ A <span>, not a heading — no document outline for extractors -->
+      <span class="font-bold" @click="open = faq.id">{{ faq.question }}</span>
+
+      <!-- ❌ v-if unmounts the answer: it is NOT in the SSR HTML at all -->
+      <p v-if="isOpen(faq.id)">{{ faq.answer }}</p>
+    </div>
+  </section>
+</template>
+```
+
+**Correct (answers always in the DOM; `<details>` gives collapse for free):**
+
+```vue
+<script setup lang="ts">
+  import { FAQS } from '~/constants/faqs';
+
+  usePageGeo({ title: 'Pricing', faqs: FAQS });
+</script>
+
+<template>
+  <section>
+    <h2>Frequently asked questions</h2>
+
+    <details v-for="faq in FAQS" :key="faq.id" class="border-b">
+      <!-- ✅ Real heading -> document outline; visible without JS -->
+      <summary>
+        <h3>{{ faq.question }}</h3>
+      </summary>
+
+      <!-- ✅ Always server-rendered. `details` collapses via CSS, not by unmounting. -->
+      <p>{{ faq.answer }}</p>
+    </details>
+  </section>
+</template>
+```
+
+`<details>`/`<summary>` is the pattern to reach for: it collapses natively, needs no
+JS, stays accessible, and — critically — keeps the answer in the HTML. If your design
+system requires a JS collapsible, ensure it renders panel content and hides it with
+CSS (`hidden` attribute, `max-height`, `visibility`) rather than unmounting it.
+
+### Verify the way the auditor sees it — strip the schema first
+
+Grepping raw HTML for the answer text will find it **inside the JSON-LD** and give you
+a false pass. Remove `<script>` blocks before you check:
+
+```bash
+# ✅ Does the answer survive with JSON-LD stripped out?
+curl -s https://your-site.com/pricing \
+  | perl -0pe 's/<script.*?<\/script>//gs' \
+  | grep -c "your answer sentence"
+# 0 = the audit engine sees NO answer, regardless of how good your schema is
+
+# How many times does it appear in the full HTML vs the stripped HTML?
+# full=1, stripped=0  -> schema-only. This is the failure mode.
+# full=2, stripped=1  -> correct: schema + visible DOM.
+```
+
+### The same failure with a different cause: a component that renders nothing
+
+A component that silently renders nothing produces an identical symptom — perfect
+schema, empty DOM — and does it without any error, with a green build. In Nuxt, the
+usual cause is a registration-name mismatch. `@nuxt/content` claims
+`app/components/content/` with `pathPrefix: false`, so a file there registers
+**unprefixed**: `content/Faq.vue` is `<Faq />`, **not** `<ContentFaq />`. An unknown tag
+renders as an empty node, and neither `nuxt build` nor `vue-tsc` complains.
+
+```bash
+# Ground truth for what a component is actually called:
+grep -i "faq" .nuxt/components.d.ts
+```
+
+Guard it in CI so it cannot recur — walk each page's template, extract component tags,
+and fail on any tag absent from `.nuxt/components.d.ts`. Mutation-test the guard by
+deliberately inserting the wrong name and confirming it fails.
+
+### Applies to every content factor, not just FAQ
+
+Anything an audit engine reads as content must exist in the rendered DOM. If it lives
+behind a tab, an accordion, a modal, a `v-if`, or a client-only wrapper, it scores as
+absent:
+
+| Factor              | Commonly hidden behind                           |
+| ------------------- | ------------------------------------------------ |
+| FAQ content         | accordion / collapsible                          |
+| Definition blocks   | "read more" toggles, tabbed glossaries           |
+| HowTo steps         | stepper components that mount one step at a time |
+| Citations / sources | `<ClientOnly>` reference lists                   |
+| Content depth       | tabbed sections rendering only the active tab    |
+
+**Measured impact:** on a production 43-page Nuxt site, FAQ answers were hidden behind
+`v-if` and a reka-ui `CollapsibleContent`. Schema validated clean the whole time. Moving
+the answers into the server-rendered DOM took the FAQ-content factor from **39 (fail) to
+74 (pass)** in one deploy, with no change to the JSON-LD.
+
+Reference: [GEO Paper (arXiv:2311.09735)](https://arxiv.org/abs/2311.09735) · sibling rules `entity-faq-howto-schema`, `content-definition-blocks`, `content-self-contained-chunks` · [MDN `<details>`](https://developer.mozilla.org/en-US/docs/Web/HTML/Element/details)
+
+---
+
 ### Add Quantitative Statistics — The Single Highest-Lift GEO Change
 
 **Impact:** CRITICAL - Boosts AI citation rate by up to ~40% per the GEO arxiv paper (Aggarwal et al., KDD 2024)
@@ -2419,6 +2685,147 @@ Reference: [Schema.org `Organization`](https://schema.org/Organization) · [Sche
 
 ---
 
+### Keep <title>, og:title and Schema name in Exact Parity
+
+**Impact:** HIGH - Entity-consistency scoring compares the rendered <title> against schema name; a decorative title suffix desynchronised 11 of 15 pages and dropped the factor from 69 to 58 in one deploy
+
+## Keep `<title>`, `og:title` and Schema `name` in Exact Parity
+
+Entity-consistency scoring asks a simple question: **does this page agree with itself
+about what it is called?** Audit engines compare the rendered `<title>`, `og:title`,
+and the `name` / `headline` in your JSON-LD. Any mismatch reads as a weak entity
+signal, because a retrieval system cannot tell which string is the canonical name.
+
+The failure is almost always structural rather than careless. Sites split
+responsibilities across two composables — `usePageSeo` owns `<title>` and OG tags,
+`usePageGeo` owns JSON-LD — and each page passes a `title` to both. Nothing enforces
+that the two arguments match, so they drift the moment anyone adds a suffix.
+
+**Incorrect (two sources of truth for one name):**
+
+```vue
+<script setup lang="ts">
+  // ❌ usePageSeo renders: "Maps API pricing — Example blog"
+  usePageSeo({
+    title: `${post.title} — Example blog`, // decorative suffix
+    description: post.description,
+  });
+
+  // ❌ usePageGeo emits schema name: "Maps API pricing"
+  usePageGeo({
+    title: post.title, // no suffix — silently disagrees
+    type: 'Article',
+  });
+</script>
+```
+
+The suffix is invisible in review, ships on every page at once, and only surfaces as a
+site-wide score drop.
+
+**Correct (derive both from one value):**
+
+```ts
+// app/composables/use-page-identity.ts
+import type { PageIdentity } from '~/types/seo';
+
+/**
+ * Single source of truth for a page's name.
+ * Whatever renders as <title> is exactly what schema advertises as `name`.
+ */
+export function usePageIdentity(identity: PageIdentity) {
+  const { title, description, type = 'WebPage', dateModified } = identity;
+
+  usePageSeo({ title, description }); // <title> + og:title
+  usePageGeo({ title, description, type, dateModified }); // schema name/headline
+
+  return { title };
+}
+```
+
+```vue
+<script setup lang="ts">
+  // ✅ One call, one title, no drift possible
+  usePageIdentity({
+    title: post.title,
+    description: post.description,
+    type: 'Article',
+    dateModified: post.updatedAt,
+  });
+</script>
+```
+
+If you cannot consolidate the composables, at minimum make the suffix a property of the
+shared helper (`titleTemplate` in `useHead`) so it is applied in one place — never
+inline at the call site of one composable but not the other.
+
+### Guard it in CI — this regresses silently
+
+A parity bug ships across every page simultaneously and passes lint, typecheck, and
+tests. Assert it:
+
+```ts
+// tests/unit/title-schema-parity.test.ts
+// Requires a built server — run inside @nuxt/test-utils `setup()` so `$fetch`
+// resolves against the Nitro/prerendered output instead of a mock.
+import { describe, expect, it } from 'vitest';
+
+const PAGES = ['/', '/pricing', '/geocoding', '/blog/example-post'];
+
+describe('entity consistency', () => {
+  it.each(PAGES)('<title> matches schema name on %s', async (path) => {
+    const html = await $fetch<string>(path);
+
+    const title = html.match(/<title[^>]*>([^<]+)<\/title>/)?.[1]?.trim();
+    const ld = html.match(
+      /<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/,
+    )?.[1];
+    const schemaName = JSON.parse(ld ?? '{}').name;
+
+    expect(schemaName).toBe(title); // exact, not "includes"
+  });
+});
+```
+
+**Mutation-test the guard**: add a suffix to one composable, confirm the test fails
+with a readable diff, then revert. A parity test that cannot fail is worse than none.
+
+### Verify against production, per page
+
+```bash
+for P in / /pricing /blog/example-post; do
+  HTML=$(curl -s "https://your-site.com$P")
+  T=$(printf '%s' "$HTML" | grep -oE '<title[^>]*>[^<]+' | sed 's/<title[^>]*>//')
+  N=$(printf '%s' "$HTML" \
+      | perl -0ne 'print $1 if /application\/ld\+json[^>]*>(.*?)<\/script>/s' \
+      | python3 -c 'import json,sys; print(json.load(sys.stdin).get("name",""))' 2>/dev/null)
+  [ "$T" = "$N" ] && echo "OK   $P" || echo "DRIFT $P: title=$T schema=$N"
+done
+```
+
+### Adding `name` to schema is a commitment, not a freebie
+
+**Measured:** a production site added `name: options.title` to its page-entity builder
+as an "entity clarity" improvement. That gave the auditor a `<title>`-vs-schema-name
+comparison it had never been able to make before — and the two disagreed on **11 of 15
+pages** because of a blog-title suffix. Entity consistency fell **69 → 58**, and pages
+passing the factor dropped from 33 to 2. The schema addition was correct; shipping it
+without auditing parity first was not.
+
+Before adding any identity field to schema (`name`, `headline`, `alternateName`,
+`address`, `email`), check that the value it advertises **already agrees with the
+visible page**. Two rules of thumb:
+
+- Anything you declare in `Organization` schema (email, postal address, phone) should
+  also be **visible somewhere on the site** — commonly the footer or a contact page.
+  Declaring a contact detail that appears nowhere in the DOM is an inconsistency, not
+  an enrichment.
+- Prefer fixing the underlying disagreement over dropping the schema field. The field
+  is what makes you legible; the drift is the actual bug.
+
+Reference: sibling rules `page-use-page-geo`, `entity-organization-schema` · sibling skill `nuxt-seo-best-practices` rule `meta-use-page-seo` · [schema.org/name](https://schema.org/name)
+
+---
+
 ### Measure AEO Visibility with Statistical Rigor — Never Trust a Single Sweep
 
 **Impact:** CRITICAL - Without repeated sampling, LLM stochasticity makes before/after comparisons meaningless — you cannot tell a real ranking change from noise
@@ -2542,6 +2949,238 @@ cnry visibility-compare my-site --from 2026-05 --to 2026-06 --format json | jq '
 ```
 
 Reference: [GEO Paper §2.2 "Visibility Metrics"](https://arxiv.org/abs/2311.09735) · [Wilson score interval](https://en.wikipedia.org/wiki/Binomial_proportion_confidence_interval#Wilson_score_interval) · [Canonry](https://github.com/Canonry/canonry) (open-source AEO monitoring; `visibility-compare` implements the four guardrails above) · sibling rule `content-statistics`
+
+---
+
+### Prioritise Remediation by Weighted Yield, Not by Lowest Score
+
+**Impact:** HIGH - Site-wide factor fixes outrank new pages by 2-10x on an averaged score; on a real 43-page audit, ten new pages were worth +1.5 points while one site-wide fix was worth +2.5
+
+## Prioritise Remediation by Weighted Yield, Not by Lowest Score
+
+Once an AEO audit gives you sixteen factor scores, the instinct is to attack the
+lowest number. That is usually the wrong order, and the reason is arithmetic: a
+factor's contribution is **weight × headroom**, not headroom alone. A 6%-weight factor
+sitting at 44 and a 12%-weight factor sitting at 71 look very different on the
+dashboard and are worth almost the same in points.
+
+Compute yield explicitly before you touch anything:
+
+```
+yield(factor) = weight × (target − current) / totalWeight
+```
+
+Use a realistic `target` (90, not 100 — the last ten points are disproportionately
+expensive and often gated on off-site signals you don't control).
+
+**Incorrect (attack the lowest score first):**
+
+```
+definition-blocks   44  ← "worst score, start here"
+content-extractability 53
+citations           66
+structured-data     71   ← ignored: "71 is fine"
+```
+
+**Correct (rank by weighted yield to a realistic target):**
+
+```ts
+// scripts/aeo-yield.ts — run this before planning any AEO sprint
+type Factor = { name: string; weight: number; score: number };
+
+const TOTAL_WEIGHT = 111; // sum of your audit tool's factor weights
+const TARGET = 90; // realistic, not 100
+
+const factors: Factor[] = audit.factors; // from the audit's JSON export
+
+const yieldOf = (f: Factor) =>
+  (f.weight * Math.max(0, TARGET - f.score)) / TOTAL_WEIGHT;
+
+const plan = factors
+  .filter((f) => f.score < TARGET)
+  .map((f) => ({ ...f, gain: yieldOf(f) }))
+  .sort((a, b) => b.gain - a.gain);
+```
+
+Ranked output from a real 43-page audit sitting at an aggregate of 80:
+
+| Factor                 | Weight | Score | Yield to 90 |
+| ---------------------- | -----: | ----: | ----------: |
+| definition-blocks      |      6 |    44 |   **+2.49** |
+| structured-data        |     12 |    71 |   **+2.05** |
+| content-extractability |      6 |    53 |   **+2.00** |
+| citations              |      8 |    66 |   **+1.73** |
+| named-entities         |      6 |    71 |       +1.03 |
+| eeat-signals           |      8 |    80 |       +0.72 |
+| content-depth          |     10 |    84 |       +0.54 |
+
+Top five combined: **+9.3 → aggregate 89.7**. Note that `structured-data` (weight 12,
+score 71) outranks `citations` (weight 8, score 66) despite scoring _higher_ — that
+inversion is exactly what ranking by raw score gets wrong.
+
+### The aggregate is a MEAN over pages — new pages barely move it
+
+This is the second arithmetic trap, and it is more expensive because it usually
+consumes a content sprint. If the site score is the mean of per-page scores, adding
+pages moves it by roughly `n × (pageScore − currentMean) / (totalPages + n)`.
+
+On that same 43-page site at 80, with new pages scoring an excellent 88:
+
+| Work                                  | Aggregate delta |
+| ------------------------------------- | --------------: |
+| 5 new pages @ 88                      |           +0.83 |
+| **10 new pages @ 88**                 |       **+1.51** |
+| 20 new pages @ 88                     |           +2.54 |
+| **1 site-wide definition-blocks fix** |       **+2.49** |
+
+**Ten blog posts were worth less than one site-wide fix.** Even two _perfect_ 100/100
+pages would have moved the aggregate by under a point.
+
+Write new pages to win specific queries and serve readers — that is a genuine reason.
+Do not write them expecting the audit score to move.
+
+### Identical scores across unrelated pages mean a shared-layout cause
+
+Before scheduling per-page work, check the variance. When ten structurally different
+pages — a pricing page, a blog post, a legal page — all report the _same_ score for a
+factor, the cause is in the shared layout, not in any page's content:
+
+```bash
+# If this prints one repeated number, stop writing per-page content.
+cnry technical-aeo my-site --format json \
+  | jq -r '.pages[] | "\(.factors["content-extractability"])  \(.url)"' \
+  | sort | uniq -c | sort -rn | head
+```
+
+A real example: `content-extractability` scored an identical 53 across the whole
+corpus. Root cause was one shared layout emitting no `<main>` landmark plus a
+boilerplate-heavy header/footer — on one page, 235 words of content in 69 KB of HTML,
+about half of them chrome. One layout change lifted every page at once. Forty-three
+separate content rewrites would not have fixed it.
+
+### Two scores, two levers — never let one imply the other
+
+A technical-AEO score and an answer-engine citation rate are independent. On the audit
+above, technical AEO went **63 → 80** over two days while the citation rate stayed at
+**0/10**. Reporting the rising number as progress toward citations would have been
+false. On-page markup is necessary and not sufficient; see `measure-aeo-visibility`
+for what actually gates citations.
+
+Reference: sibling rule `measure-aeo-visibility` · [GEO Paper (arXiv:2311.09735)](https://arxiv.org/abs/2311.09735)
+
+---
+
+### Verify Your Measurement Engine Can Actually Cite Before Believing a Zero
+
+**Impact:** CRITICAL - A non-retrieval model cannot cite any URL, so it reports 0% forever; one production site read as 0/10 "invisible" for weeks and scored 4/10 the moment a retrieval-capable engine was added, with zero content change
+
+## Verify Your Measurement Engine Can Actually Cite Before Believing a Zero
+
+A citation rate of zero is a claim about **two** things: your content, and the
+instrument measuring it. Check the instrument first — it is cheaper, and it is wrong
+surprisingly often.
+
+Answer engines split into two classes, and only one can ever cite you:
+
+| Engine class           | Behaviour                                               | Can cite your URL? |
+| ---------------------- | ------------------------------------------------------- | ------------------ |
+| **Retrieval-grounded** | Runs a live search, reads pages, attributes claims      | **Yes**            |
+| **Parametric only**    | Answers from training weights; no fetch at request time | **No — ever**      |
+
+Point an AEO tool at a local Llama/Ollama endpoint, a raw `gpt-*` chat completion, or
+any gateway without a search tool, and every query returns "not cited" regardless of
+how good your site is. That is not a content signal. It is a broken instrument.
+
+**Incorrect (reading a structural zero as a content failure):**
+
+```bash
+# ❌ Only a parametric model configured
+cnry run my-site --wait
+# queries: 10 | cited: 0 | mentioned: 0
+# Conclusion: "our content isn't good enough"   <- UNSUPPORTED
+# The engine has no fetch step. 0 is the only value it can return.
+```
+
+**Correct (prove the instrument can produce a non-zero, then read the result):**
+
+```bash
+# ✅ 1. Confirm at least one configured engine does live retrieval
+cnry settings --format json \
+  | jq '.providers[] | select(.configured) | {name, retrieval: .supportsGrounding}'
+
+# ✅ 2. Inspect the shape of the grounding sources on a real sweep
+cnry sources my-site --format json | jq '.sources[0].groundingSources[]'
+```
+
+### The diagnostic tell: bare roots vs real article URLs
+
+You do not need vendor docs to tell the classes apart — the grounding payload gives it
+away:
+
+```jsonc
+// ❌ PARAMETRIC — these are domains the model TYPED, scraped back out of its prose.
+// Tells: http:// not https://, bare root with no path, title === domain.
+{ "uri": "http://mapbox.com", "title": "mapbox.com" }
+
+// ✅ RETRIEVAL — a page that was actually fetched.
+// Tells: https://, deep path, real <title> text.
+{
+  "uri": "https://example.com/blog/maps-api-pricing-2026",
+  "title": "Maps API pricing, explained in 2026 — Example blog"
+}
+```
+
+A stronger confirmation: dump the "cited domains" and the answer prose side by side.
+If the domain list is exactly the domains named in the text, **in the same order**, the
+tool is parsing domains out of prose, not reporting retrieval.
+
+**Measured:** on a 43-page production site, the same ten queries in the same sweep gave
+`local` (parametric) **0/10 cited** and `perplexity` (retrieval) **4/10 cited**, with
+real article URLs. The site had been citable the whole time; nothing could see it.
+Upgrading the parametric model does not help — a larger, newer model produces better
+prose that still cannot fetch your page, and if your brand is not in its training data
+it will be _more_ confidently unaware of you, not less.
+
+### Cited ≠ mentioned — and they have different levers
+
+Once a retrieval engine is in place, do not collapse the two signals. They are produced
+at different stages:
+
+| Signal       | Produced at      | Driven by                                         | Engineerable on-page? |
+| ------------ | ---------------- | ------------------------------------------------- | --------------------- |
+| **Citation** | attribution step | content structure, freshness, extractability      | **Yes**               |
+| **Mention**  | generation step  | the model's prior — who it already thinks matters | **Barely**            |
+
+Industry measurement puts roughly **60%+ of AI citations in the "ghost citation"
+state** — your page is the source, your brand is never named in the readable answer.
+Being both cited and named in the same answer is the uncommon case.
+
+Two consequences worth planning around:
+
+- **Query shape moves mention rate far more than page quality.** Comparative queries
+  ("best X", "X vs Y", "recommend an X") produce roughly 2x the brand-mention rate of
+  informational ones ("what is X", "how does X work"). If mentions matter to you, track
+  and target comparative phrasings.
+- **Mentions come mostly from third-party pages.** Most brand mentions are seeded by
+  pages you do not own. More owned content raises citations; it does not move mentions.
+  That work is off-site — see `content-citations` and your own off-site authority plan.
+
+A useful ladder when reporting progress: **cited < mentioned < recommended.**
+
+### Cost is the real constraint on cadence, so state it in the plan
+
+Retrieval engines bill per request. Compute the monthly cost before choosing a schedule
+— `queries × engines × sweeps/month` — and reconcile it against the ≥5-sweeps/month
+floor in `measure-aeo-visibility`. For a 10-query basket on one cheap retrieval engine,
+daily sweeps land around a couple of dollars a month; a flagship reasoning model on the
+same cadence can be 3-5x that for a signal that is usually no more decision-useful.
+
+Start with **one** retrieval engine, establish the baseline, then add engines
+deliberately — citation overlap between engines is low, so each additional engine is
+genuinely new information rather than confirmation. Measure the overlap on your own
+query basket before you pay for a third.
+
+Reference: sibling rules `measure-aeo-visibility`, `measure-prioritise-by-yield` · [GEO Paper (arXiv:2311.09735)](https://arxiv.org/abs/2311.09735)
 
 ---
 

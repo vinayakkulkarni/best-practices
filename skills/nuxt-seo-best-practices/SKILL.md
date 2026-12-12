@@ -9,7 +9,7 @@ metadata:
 
 # Nuxt SEO Best Practices
 
-Comprehensive SEO optimization guide for Nuxt 4 applications deployed to Cloudflare Pages/Workers. Contains 11 rules across 4 categories, prioritized by impact to guide automated refactoring and code generation.
+Comprehensive SEO optimization guide for Nuxt 4 applications deployed to Cloudflare Pages/Workers. Contains 16 rules across 5 categories, prioritized by impact to guide automated refactoring and code generation.
 
 > **Nuxt 4.5 note:** head management now runs on `unhead` v3 — `useHead` typing is stricter (type errors after upgrading are usually genuine tightening, not regressions) and promise input is no longer supported. All `useHead`/`useSeoMeta` examples in this skill use plain synchronous values and are v3-compatible.
 
@@ -24,6 +24,8 @@ Reference these guidelines when:
 - Handling SSR-incompatible client-only libraries
 - Setting up social sharing meta (Open Graph, Twitter Cards)
 - Working with Satori for image generation (NEVER use React)
+- Prerendering `@nuxt/content` pages on Cloudflare (D1 runtime dumps, soft 404s)
+- Keeping API/MCP/console hosts out of the index, or submitting a sitemap
 
 ## Rule Categories by Priority
 
@@ -33,6 +35,7 @@ Reference these guidelines when:
 | 2        | Page SEO & Meta           | HIGH     | `meta-`   |
 | 3        | Structured Data           | MEDIUM   | `schema-` |
 | 4        | Cloudflare & Nitro Config | HIGH     | `cf-`     |
+| 5        | Indexing & Discovery      | HIGH     | `index-`  |
 
 ## Quick Reference
 
@@ -47,7 +50,8 @@ Reference these guidelines when:
 
 - `meta-use-page-seo` - Reusable composable for consistent page-level SEO
 - `meta-social-tags` - Proper Open Graph and Twitter Card meta tags
-- `meta-canonical-url` - Canonical URLs and og:url for every page
+- `meta-canonical-url` - Canonical URLs and og:url for every page; the canonical must resolve to a 200, never to a redirect
+- `meta-length-budgets` - Encode title/description length limits and enforce them in tests; dynamic titles and late-added suffixes blow the budget without showing up in review
 
 ### 3. Structured Data (MEDIUM)
 
@@ -59,6 +63,12 @@ Reference these guidelines when:
 - `cf-nitro-config` - Nitro config for CF Pages (nodeCompat, process.stdout, WASM)
 - `cf-ssr-externals` - SSR external config for client-only libraries
 - `cf-wasm-import` - WASM module configuration for Cloudflare Workers
+- `cf-d1-content-prerender` - Prerender every `@nuxt/content` page (and `/404.html`) when the database is D1; a runtime dump import can stop partway and leave pages 404
+
+### 5. Indexing & Discovery (HIGH)
+
+- `index-noindex-machine-hosts` - `X-Robots-Tag: noindex` on API/MCP/console hosts; `robots.txt` Disallow is not a removal tool
+- `index-sitemap-submission` - Advertise the sitemap in robots.txt, submit it in GSC **and** Bing, push with IndexNow; `Discovered` vs `Crawled – not indexed` need opposite fixes
 
 ## How to Use
 

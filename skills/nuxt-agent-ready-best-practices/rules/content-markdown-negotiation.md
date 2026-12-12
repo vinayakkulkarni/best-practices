@@ -55,6 +55,52 @@ export default defineEventHandler(async (event: H3Event) => {
 
 Scope the HTML to `<main>` and convert headings/lists before stripping tags so the markdown keeps structure. Set `Vary: Accept` or a CDN may serve markdown to a browser (or vice-versa).
 
+### The second trap: a `.md` suffix on a catch-all route never matches
+
+Offering an explicit `/page.md` URL alongside negotiation is good practice — agents
+that cannot set headers can still reach the markdown. The obvious filename for it does
+not work:
+
+```ts
+// ❌ server/routes/[...slug].md.get.ts
+// Compiles to the route pattern `/**:slug.md` — a catch-all with a literal
+// suffix. Nitro's radix router cannot match a wildcard segment against a
+// trailing literal, so EVERY request 404s. Unit tests that call the handler
+// directly still pass, because the handler itself is fine.
+export default defineEventHandler((event) => {
+  /* never reached */
+});
+```
+
+Handle the `.md` suffix inside the middleware you already have, where you control the
+matching:
+
+```ts
+// ✅ server/middleware/agent-ready.ts
+export default defineEventHandler(async (event: H3Event) => {
+  const url = getRequestURL(event);
+
+  const wantsMarkdown =
+    url.pathname.endsWith('.md') || // explicit suffix
+    (getHeader(event, 'accept') ?? '').includes('text/markdown'); // negotiation
+
+  if (!wantsMarkdown) return;
+
+  // Strip the suffix to get the real page path
+  const pagePath = url.pathname.replace(/\.md$/, '') || '/';
+  const html = await event.$fetch(pagePath, {
+    headers: { accept: 'text/html' },
+  });
+
+  setHeader(event, 'Content-Type', 'text/markdown; charset=utf-8');
+  setHeader(event, 'Vary', 'Accept');
+  return toMarkdown(html);
+});
+```
+
+Static single-purpose routes (`server/routes/auth.md.get.ts`) are fine — the trap is
+specifically a **wildcard segment followed by a literal suffix**.
+
 ### Verify (BOTH dev and prod)
 
 ```bash
@@ -65,8 +111,17 @@ curl -s https://your-site.com/pricing -H 'Accept: text/markdown' -o /dev/null -w
 # browser still gets HTML
 curl -s https://your-site.com/pricing -H 'Accept: text/html' -o /dev/null -w '%{content_type}\n'
 # text/html; charset=utf-8
+
+# every advertised .md URL resolves — loop the real list, don't spot-check one
+for P in / /pricing /geocoding /blog/example-post; do
+  printf '%-24s %s\n' "$P.md" \
+    "$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "https://your-site.com${P%/}.md")"
+done
+# 404 on any line = the route never matched. Local tests will NOT catch this.
 ```
 
-The self-`$fetch` bug ONLY shows in production — always verify on the live Worker, not just `wrangler dev`.
+The self-`$fetch` bug and the catch-all-suffix bug BOTH only show in production —
+always verify on the live Worker, not just `wrangler dev`, and loop every URL you
+advertise rather than sampling one.
 
 Reference: [Cloudflare Markdown for Agents](https://developers.cloudflare.com/fundamentals/reference/markdown-for-agents/) · [Nitro `event.$fetch`](https://nitro.build/guide/fetch)

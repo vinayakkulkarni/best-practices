@@ -56,7 +56,7 @@ Passing the harder checks is NOT "publish the file and move on" — the isitagen
 
 ## SECURITY HARDENING (do this BEFORE you publish, not after)
 
-Publishing agent-discovery surfaces widens your attack surface: you're advertising a public API key to every page + browser agent, echoing request data into markdown, and adding new well-known routes. Run a security pass on the new surfaces — see the `security-hardening` rule. The load-bearing items: the page-embedded system API key MUST be origin-restricted and owned by a non-privileged account (an admin-owned key bypasses quota on every worker); WebMCP tool errors must never echo the key; `htmlToMarkdown` must not decode `<>"'` entities (indirect XSS); and the `Link` header must be skipped on `/api/**` responses.
+Publishing agent-discovery surfaces widens your attack surface: you're advertising a public API key to every page + browser agent, echoing request data into markdown, and adding new well-known routes. Run a security pass on the new surfaces — see the `security-hardening` rule. The load-bearing items: the page-embedded system API key MUST be origin-restricted and owned by a non-privileged account (an admin-owned key bypasses quota on every worker); WebMCP tool errors must never echo the key; `htmlToMarkdown` must not decode `<>"'` entities (indirect XSS); and the `Link` header must be skipped on `/api/**` responses. Also guard the **content** of the public surfaces: `llms.txt`, JSON-LD, the sitemap and the skills index are fetched by crawlers, so one internal host or unreleased codename in them is published permanently — see `security-private-surface-guard` for the hash-based build guard.
 
 ## THE NITRO/WORKERS GOTCHA (self-referential renders)
 
@@ -77,7 +77,7 @@ Always use **relative in-process** `event.$fetch(path, { headers })` — Nitro's
 - **content** — markdown content negotiation
 - **auth** — OAuth/OIDC + protected-resource + auth.md content-markers + `agent_auth` block (honesty-gated)
 - **dns** — DNS-AID records + DNSSEC
-- **security** — hardening the new agent surfaces (origin-restricted public key, error sanitization, entity encoding, Link-skip on `/api`)
+- **security** — hardening the new agent surfaces (origin-restricted public key, error sanitization, entity encoding, Link-skip on `/api`, hash-tested private-name guard on every public discovery file)
 
 Commerce checks (x402, MPP, UCP, ACP) are informational-only on non-commerce sites and do NOT affect the score — skip them unless the site actually sells to agents.
 
@@ -252,6 +252,52 @@ export default defineEventHandler(async (event: H3Event) => {
 
 Scope the HTML to `<main>` and convert headings/lists before stripping tags so the markdown keeps structure. Set `Vary: Accept` or a CDN may serve markdown to a browser (or vice-versa).
 
+### The second trap: a `.md` suffix on a catch-all route never matches
+
+Offering an explicit `/page.md` URL alongside negotiation is good practice — agents
+that cannot set headers can still reach the markdown. The obvious filename for it does
+not work:
+
+```ts
+// ❌ server/routes/[...slug].md.get.ts
+// Compiles to the route pattern `/**:slug.md` — a catch-all with a literal
+// suffix. Nitro's radix router cannot match a wildcard segment against a
+// trailing literal, so EVERY request 404s. Unit tests that call the handler
+// directly still pass, because the handler itself is fine.
+export default defineEventHandler((event) => {
+  /* never reached */
+});
+```
+
+Handle the `.md` suffix inside the middleware you already have, where you control the
+matching:
+
+```ts
+// ✅ server/middleware/agent-ready.ts
+export default defineEventHandler(async (event: H3Event) => {
+  const url = getRequestURL(event);
+
+  const wantsMarkdown =
+    url.pathname.endsWith('.md') || // explicit suffix
+    (getHeader(event, 'accept') ?? '').includes('text/markdown'); // negotiation
+
+  if (!wantsMarkdown) return;
+
+  // Strip the suffix to get the real page path
+  const pagePath = url.pathname.replace(/\.md$/, '') || '/';
+  const html = await event.$fetch(pagePath, {
+    headers: { accept: 'text/html' },
+  });
+
+  setHeader(event, 'Content-Type', 'text/markdown; charset=utf-8');
+  setHeader(event, 'Vary', 'Accept');
+  return toMarkdown(html);
+});
+```
+
+Static single-purpose routes (`server/routes/auth.md.get.ts`) are fine — the trap is
+specifically a **wildcard segment followed by a literal suffix**.
+
 ### Verify (BOTH dev and prod)
 
 ```bash
@@ -262,9 +308,18 @@ curl -s https://your-site.com/pricing -H 'Accept: text/markdown' -o /dev/null -w
 # browser still gets HTML
 curl -s https://your-site.com/pricing -H 'Accept: text/html' -o /dev/null -w '%{content_type}\n'
 # text/html; charset=utf-8
+
+# every advertised .md URL resolves — loop the real list, don't spot-check one
+for P in / /pricing /geocoding /blog/example-post; do
+  printf '%-24s %s\n' "$P.md" \
+    "$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "https://your-site.com${P%/}.md")"
+done
+# 404 on any line = the route never matched. Local tests will NOT catch this.
 ```
 
-The self-`$fetch` bug ONLY shows in production — always verify on the live Worker, not just `wrangler dev`.
+The self-`$fetch` bug and the catch-all-suffix bug BOTH only show in production —
+always verify on the live Worker, not just `wrangler dev`, and loop every URL you
+advertise rather than sampling one.
 
 Reference: [Cloudflare Markdown for Agents](https://developers.cloudflare.com/fundamentals/reference/markdown-for-agents/) · [Nitro `event.$fetch`](https://nitro.build/guide/fetch)
 
@@ -854,3 +909,93 @@ curl -sI https://your-site.com/.well-known/oauth-authorization-server \
 ```
 
 Reference: [RFC 8288 (Web Linking)](https://www.rfc-editor.org/rfc/rfc8288) · [OWASP: Reflected XSS](https://owasp.org/www-community/attacks/xss/) · run a read-only security review (Oracle) over the new surfaces before shipping
+
+---
+
+### Fail the Build on a Private Name in llms.txt, JSON-LD or the Sitemap
+
+**Impact:** HIGH - Public discovery files are read by crawlers and agents, so one internal host or unreleased product name publishes it permanently; hash the names so the guard itself does not leak them
+
+## Fail the Build on a Private Name in llms.txt, JSON-LD or the Sitemap
+
+Agent-readiness adds new public surfaces: `llms.txt`, `llms-full.txt`, `/.well-known/api-catalog`, an agent-skills index, schema JSON-LD, the sitemap. Every one of them is generated from application data, and every one of them is fetched by crawlers and agents — often cached and archived.
+
+That makes them the easiest place to publish something that should stay internal. The usual path is mundane: a helper that summarises "supported hosts" or "available repositories" starts including a staging host, an internal repo name, or the codename of an unreleased product. Nothing in the build complains, the file is public within one deploy, and there is no unpublish button once it is indexed.
+
+**Incorrect (a generator that prints whatever it is given):**
+
+```ts
+// server/routes/llms.txt.ts
+export default defineEventHandler(() => {
+  // ❌ every configured host lands in a public file
+  return ['# Example', '', ...env.PUBLIC_HOSTS.map((host) => `- ${host}`)].join(
+    '\n',
+  );
+});
+```
+
+**Correct (a guard that fails the build, and does not leak the list):**
+
+```ts
+// tests/unit/private-surface-guard.test.ts
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * SHA-256 of each forbidden identifier, lowercased.
+ * Storing hashes (not the strings) keeps the public test file from publishing
+ * the very names it protects. Generate one with:
+ *
+ *   printf '%s' 'internal.example.com' | shasum -a 256 | cut -d' ' -f1
+ */
+const FORBIDDEN_SHA256 = [
+  '5f2b8c1d9e0a4f3c7b6d8e2a1c9f0b3d4e5a6c7b8d9e0f1a2b3c4d5e6f7a8b9c',
+];
+
+const hash = (value: string) =>
+  createHash('sha256').update(value.trim().toLowerCase()).digest('hex');
+
+/** Every public surface a crawler or agent reads. */
+const SURFACES = [
+  '/llms.txt',
+  '/llms-full.txt',
+  '/sitemap.xml',
+  '/.well-known/api-catalog',
+  '/.well-known/agent-skills/index.json',
+  '/',
+];
+
+describe('public discovery surfaces', () => {
+  it.each(SURFACES)('%s leaks no private identifier', async (path) => {
+    const body = (await $fetch<string>(path)).toLowerCase();
+    // hosts and repo names survive this split; prose punctuation does not
+    const tokens = body.split(/[^a-z0-9._\-/]+/).filter(Boolean);
+    const hashed = new Set(tokens.map(hash));
+    const leaked = FORBIDDEN_SHA256.filter((digest) => hashed.has(digest));
+
+    expect(
+      leaked,
+      `${path} leaks ${leaked.length} private identifier(s)`,
+    ).toEqual([]);
+  });
+});
+```
+
+The test never contains the private strings, so adding a name to the guard does not itself publish it. A 404 from `$fetch` inside `it.each` is a test failure worth fixing, not suppressing — it means the surface you think you serve is not being served.
+
+**Where these leaks actually come from:**
+
+| Surface                      | Typical source of the leak                                     |
+| ---------------------------- | -------------------------------------------------------------- |
+| `llms-full.txt`              | aggregation of every page, including internal docs or previews |
+| `api-catalog` / skills index | generated from a config map of services and hosts              |
+| JSON-LD `Organization`       | `sameAs` list, contact details, internal tooling URLs          |
+| sitemap                      | crawl that reaches a preview or staging host                   |
+| markdown negotiation         | a fallback that renders an internal admin page as markdown     |
+
+**Two habits that remove most of the risk:**
+
+1. **Allowlist, never blocklist, at generation time.** Emit discovery entries from an explicit list of public resources. A `filter((x) => !x.includes('internal'))` is a blocklist, and it fails open the day someone names a host `int-01`.
+2. **Test the deployed response, not the generator.** The same rule as `ai-verify-deployed-robots` — your handler is not the edge. Add the guard to the post-deploy check so a CDN injection or a stale cache cannot publish something the repo never had.
+
+Reference: [WorkOS AUTH.md](https://github.com/workos/auth.md) · [Node.js `crypto.createHash`](https://nodejs.org/api/crypto.html#cryptocreatehashalgorithm-options) · sibling rules `discovery-api-catalog`, `discovery-agent-skills-index`

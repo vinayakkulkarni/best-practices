@@ -49,3 +49,13 @@ The section ID (in parentheses) is the filename prefix used to group rules.
 
 **Impact:** LOW  
 **Description:** Build optimization, caching strategies, and deployment configuration for production Nuxt applications.
+
+## 10. Dependency Resolution (deps)
+
+**Impact:** CRITICAL  
+**Description:** Nuxt and Vue are only correct when the whole dependency graph agrees on one copy of the framework. A duplicated Vue runtime makes SSR throw `NUXT_E1001` on some isolates only, so pages fail intermittently and never reproduce locally; a caret on a prerelease is the most common way to install that second copy. These rules keep the graph singular and keep every direct import declared.
+
+## 11. Analytics & Tracking (analytics)
+
+**Impact:** HIGH  
+**Description:** Analytics usually means several destinations — pageviews, product events, campaigns. Calling vendor globals from components scatters event names, silently skips a vendor, and lets automation traffic inflate every funnel. One typed `track()` composable with adapters keeps the vocabulary closed and gives consent, opt-outs and bot filtering a single place to live.
