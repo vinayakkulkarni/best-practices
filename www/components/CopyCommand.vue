@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import { Terminal, Copy, Check } from 'lucide-vue-next';
+  import { Terminal, Copy, Check } from '@lucide/vue';
 
   interface Props {
     command: string;
