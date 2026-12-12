@@ -176,7 +176,10 @@ The fix is one typed composable that every call site uses, and adapters undernea
 ```ts
 // app/composables/use-analytics.ts
 export type AnalyticsEvent =
-  'pricing_view' | 'signup' | 'checkout_start' | 'checkout_complete';
+  | 'pricing_view'
+  | 'signup'
+  | 'checkout_start'
+  | 'checkout_complete';
 
 export type EventProps = Record<string, string | number | boolean>;
 

@@ -2,11 +2,8 @@ packages:
   - skills/*
   - www
 allowBuilds:
-  '@parcel/watcher': true
   esbuild: true
-  vue-demi: true
 minimumReleaseAgeExclude:
-  - lint-staged@17.1.0
   - nuxt
   - '@nuxt/*'
   - '@nuxtjs/*'
@@ -14,7 +11,14 @@ minimumReleaseAgeExclude:
   - '@vue/*'
   - unhead
   - '@unhead/*'
-overrides:
-  # nuxt/nuxt#35670: 4.5.0 cloudflare preset build fails parsing
-  # unhead/dist/stream/iife.mjs; fixed in unhead 3.2.0+
-  unhead: '>=3.2.1'
+  # pnpm 12 asks for an explicit opt-in when a freshly published version is
+  # within the supply-chain window. These two were bumped deliberately.
+  - '@lucide/vue@1.91.0'
+  - vue-router@5.7.1
+
+# Held dependencies
+# typescript stays at 6.x: TypeScript 7.0 ships without the JS compiler API
+# that vue-tsc and typescript-eslint load, so the toolchain cannot run on it.
+# Revisit when 7.1 is stable and restores the API.
+# https://github.com/microsoft/TypeScript/releases/tag/v7.0.2
+# https://github.com/microsoft/TypeScript/releases/tag/v7.1-beta
