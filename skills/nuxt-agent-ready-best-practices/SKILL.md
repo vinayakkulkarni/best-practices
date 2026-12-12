@@ -60,7 +60,7 @@ Passing the harder checks is NOT "publish the file and move on" — the isitagen
 
 ## SECURITY HARDENING (do this BEFORE you publish, not after)
 
-Publishing agent-discovery surfaces widens your attack surface: you're advertising a public API key to every page + browser agent, echoing request data into markdown, and adding new well-known routes. Run a security pass on the new surfaces — see the `security-hardening` rule. The load-bearing items: the page-embedded system API key MUST be origin-restricted and owned by a non-privileged account (an admin-owned key bypasses quota on every worker); WebMCP tool errors must never echo the key; `htmlToMarkdown` must not decode `<>"'` entities (indirect XSS); and the `Link` header must be skipped on `/api/**` responses.
+Publishing agent-discovery surfaces widens your attack surface: you're advertising a public API key to every page + browser agent, echoing request data into markdown, and adding new well-known routes. Run a security pass on the new surfaces — see the `security-hardening` rule. The load-bearing items: the page-embedded system API key MUST be origin-restricted and owned by a non-privileged account (an admin-owned key bypasses quota on every worker); WebMCP tool errors must never echo the key; `htmlToMarkdown` must not decode `<>"'` entities (indirect XSS); and the `Link` header must be skipped on `/api/**` responses. Also guard the **content** of the public surfaces: `llms.txt`, JSON-LD, the sitemap and the skills index are fetched by crawlers, so one internal host or unreleased codename in them is published permanently — see `security-private-surface-guard` for the hash-based build guard.
 
 ## THE NITRO/WORKERS GOTCHA (self-referential renders)
 
@@ -81,6 +81,6 @@ Always use **relative in-process** `event.$fetch(path, { headers })` — Nitro's
 - **content** — markdown content negotiation
 - **auth** — OAuth/OIDC + protected-resource + auth.md content-markers + `agent_auth` block (honesty-gated)
 - **dns** — DNS-AID records + DNSSEC
-- **security** — hardening the new agent surfaces (origin-restricted public key, error sanitization, entity encoding, Link-skip on `/api`)
+- **security** — hardening the new agent surfaces (origin-restricted public key, error sanitization, entity encoding, Link-skip on `/api`, hash-tested private-name guard on every public discovery file)
 
 Commerce checks (x402, MPP, UCP, ACP) are informational-only on non-commerce sites and do NOT affect the score — skip them unless the site actually sells to agents.
