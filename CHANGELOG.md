@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.10.0](https://github.com/vinayakkulkarni/vue-nuxt-best-practices/compare/v1.9.0...v1.10.0) (2026-12-12)
+
+
+### Features
+
+* add Oct–Dec 2026 learnings across five skills ([#16](https://github.com/vinayakkulkarni/vue-nuxt-best-practices/issues/16)) ([850646b](https://github.com/vinayakkulkarni/vue-nuxt-best-practices/commit/850646b66b4dd2a1a9ab66a90b219946b78040dd))
+
+
+### Miscellaneous
+
+* **deps:** upgrade every dependency, action and the toolchain ([#18](https://github.com/vinayakkulkarni/vue-nuxt-best-practices/issues/18)) ([4e202e8](https://github.com/vinayakkulkarni/vue-nuxt-best-practices/commit/4e202e8bc622f8bc7c41e46e7e6c989c431ba7f7))
+
 ## [1.9.0](https://github.com/vinayakkulkarni/vue-nuxt-best-practices/compare/v1.8.0...v1.9.0) (2026-07-25)
 
 
